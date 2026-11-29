@@ -57,7 +57,7 @@ public class AstralStarField {
         }
     }
 
-    public static void renderDome(Matrix4f view, float time, Vec3 camera) {
+    public static void renderDome(Matrix4f view, float time, Vec3 camera, float hurtIntensity) {
         var shader = RelicsCoreShaders.ASTRAL_NEBULA_SHADER;
 
         if (shader == null)
@@ -73,6 +73,7 @@ public class AstralStarField {
 
         shader.safeGetUniform("Time").set(time);
         shader.safeGetUniform("Offset").set((float) camera.x, (float) camera.y, (float) camera.z);
+        shader.safeGetUniform("HurtIntensity").set(hurtIntensity);
 
         var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
         var stacks = 14;

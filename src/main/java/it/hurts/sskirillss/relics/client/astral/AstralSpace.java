@@ -114,8 +114,11 @@ public class AstralSpace {
         setPhase(Phase.EXIT);
 
         released = true;
+        velocity = Vec3.ZERO;
 
         echo();
+
+        syncCamera();
 
         NetworkHandler.sendToServer(new C2SSetAstralSatchelActive(false, -1));
     }
@@ -151,11 +154,11 @@ public class AstralSpace {
         scene = true;
         released = false;
         radius = AstralSatchelItem.getRadius(MC.player);
-        camera = Vec3.ZERO;
-        previousCamera = Vec3.ZERO;
+        camera = AstralSatchelItem.getReturnPosition(AstralSatchelItem.find(MC.player), radius);
+        previousCamera = camera;
         velocity = Vec3.ZERO;
         previousVelocity = Vec3.ZERO;
-        sentCamera = Vec3.ZERO;
+        sentCamera = camera;
         sentAim = null;
         labelStack = ItemStack.EMPTY;
         labelStrength = 0F;
@@ -266,7 +269,7 @@ public class AstralSpace {
         if (!scene)
             return;
 
-        previousCamera = camera;
+        previousCamera = AstralSatchelItem.clamp(camera, radius);
 
         var look = player.getViewVector(1F);
         var yaw = Math.toRadians(player.getYRot());
@@ -302,7 +305,7 @@ public class AstralSpace {
         if (wish.lengthSqr() > 1.0E-6D)
             velocity = velocity.add(wish.normalize().scale(speed));
 
-        camera = AstralSatchelItem.clamp(camera.add(velocity), radius);
+        camera = AstralSatchelItem.clamp(previousCamera.add(velocity), radius);
 
         var entries = getEntries();
 
@@ -312,11 +315,8 @@ public class AstralSpace {
         if (phase == Phase.EXIT)
             return;
 
-        if (player.tickCount % 2 == 0 && !camera.equals(sentCamera)) {
-            sentCamera = camera;
-
-            NetworkHandler.sendToServer(new C2SSyncAstralSatchelCamera(camera.toVector3f()));
-        }
+        if (player.tickCount % 2 == 0)
+            syncCamera();
 
         var aimed = pick(entries, 1F);
         var aimedId = aimed < 0 ? null : entries.get(aimed).id();
@@ -325,6 +325,14 @@ public class AstralSpace {
             sentAim = aimedId;
 
             NetworkHandler.sendToServer(new C2SSetAstralSatchelAim(Optional.ofNullable(aimedId)));
+        }
+    }
+
+    private static void syncCamera() {
+        if (!camera.equals(sentCamera)) {
+            sentCamera = camera;
+
+            NetworkHandler.sendToServer(new C2SSyncAstralSatchelCamera(camera.toVector3f()));
         }
     }
 
@@ -438,7 +446,7 @@ public class AstralSpace {
 
         @SubscribeEvent
         public static void onPlayerClone(ClientPlayerNetworkEvent.Clone event) {
-            if (AstralSpace.isEngaged() && !event.getOldPlayer().level().dimension().equals(event.getNewPlayer().level().dimension()))
+            if (AstralSpace.isEngaged())
                 AstralSpace.reset();
         }
 

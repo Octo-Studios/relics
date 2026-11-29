@@ -2,6 +2,7 @@
 
 uniform float Time;
 uniform vec3 Offset;
+uniform float HurtIntensity;
 
 in vec3 direction;
 
@@ -68,6 +69,7 @@ void main() {
     vec3 result = vec3(0.012, 0.006, 0.04) + color * density * 0.9;
 
     result += vec3(0.9, 0.7, 1.0) * density * density * density * 0.35;
+    result = mix(result, vec3(0.12 + result.b, result.g * 0.3, result.r * 0.2), HurtIntensity);
 
     float dust = noise(d * 180.0);
 

@@ -98,7 +98,9 @@ public class AstralSpaceRenderer {
         RenderSystem.disableCull();
         RenderSystem.disableBlend();
 
-        AstralStarField.renderDome(view, time, camera);
+        var hurtIntensity = MC.player.hurtTime > 0 ? (MC.player.hurtTime - partialTick) / MC.player.hurtDuration : 0F;
+
+        AstralStarField.renderDome(view, time, camera, hurtIntensity);
 
         var right = new Vector3f(view.m00(), view.m10(), view.m20());
         var up = new Vector3f(view.m01(), view.m11(), view.m21());
@@ -306,7 +308,8 @@ public class AstralSpaceRenderer {
             visual.hover += ((i == aimed ? 1F : 0F) - visual.hover) * Mth.clamp(delta * 12F, 0F, 1F);
             visual.spin += Mth.lerp(visual.hover, 25F, 70F) * delta * (birth < 1F ? 3F - 2F * birth : 1F) * (1F + 8F * AstralMotion.getSlideEnergy(id));
 
-            var position = AstralMotion.getPosition(entry, partialTick);
+            var basePosition = AstralMotion.getPosition(entry, partialTick);
+            var position = basePosition;
             var toCamera = camera.subtract(position);
             var distance = (float) toCamera.length();
 
@@ -323,12 +326,11 @@ public class AstralSpaceRenderer {
 
             RenderSystem.setShaderColor(Mth.lerp(fog, 0.55F, 1F), Mth.lerp(fog, 0.5F, 1F), Mth.lerp(fog, 0.85F, 1F), 1F);
 
-            var sliding = AstralMotion.getSlideFraction(id, 0F) < 1D;
-
             for (var copy = AstralMotion.getCopies(entry.amount()) - 1; copy >= 0; copy--) {
                 var lag = copy * AstralMotion.FLY_STAGGER;
-                var shift = copy == 0 ? Vec3.ZERO : getClusterOffset(id, copy).scale(AstralMotion.getSlideFraction(id, lag));
-                var spot = sliding && copy > 0 ? position.add(AstralMotion.getPosition(entry, partialTick, lag).subtract(AstralMotion.getPosition(entry, partialTick, 0F))) : position;
+                var fraction = copy == 0 ? 1D : AstralMotion.getSlideFraction(id, lag);
+                var shift = copy == 0 ? Vec3.ZERO : getClusterOffset(id, copy).scale(fraction);
+                var spot = fraction < 1D ? position.add(AstralMotion.getPosition(entry, partialTick, lag).subtract(basePosition)) : position;
                 var copyScale = copy == 0 ? scale : scale * 0.9F;
 
                 pose.pushPose();

@@ -114,6 +114,9 @@ public class RelicsDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<PetBoneItem.PetBoneData>> PET_BONE_DATA = RelicsDataComponents.construct("pet_bone/data", PetBoneItem.PetBoneData.CODEC);
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<List<AstralSatchelItem.Entry>>> ASTRAL_SATCHEL_ENTRIES = RelicsDataComponents.construct("astral_satchel/entries", Codec.list(AstralSatchelItem.Entry.CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Vec3>> ASTRAL_SATCHEL_RETURN_POSITION = RelicsDataComponents.construct("astral_satchel/return_position", Vec3.CODEC);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> ASTRAL_SATCHEL_COOLDOWN = RelicsDataComponents.construct("astral_satchel/cooldown", Codec.INT);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> ASTRAL_SATCHEL_COOLDOWN_DURATION = RelicsDataComponents.construct("astral_satchel/cooldown_duration", Codec.INT);
 
     public static <T> DeferredHolder<DataComponentType<?>, DataComponentType<T>> construct(String name, Codec<T> codec) {
         return DATA_COMPONENTS.register(name, () -> DataComponentType.<T>builder()
