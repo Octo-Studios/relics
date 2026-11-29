@@ -2,8 +2,13 @@ package it.hurts.sskirillss.relics.client.screen.description.misc;
 
 import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
+import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
@@ -17,8 +22,11 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import javax.annotation.Nullable;
 import java.awt.*;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.DoubleFunction;
 
 public class DescriptionUtils {
     public static final int TEXT_COLOR = 0x732f20;
@@ -79,6 +87,84 @@ public class DescriptionUtils {
         guiGraphics.blit(TOOLTIP, x + 8, y + 5, width + 2, 3, 11, 0, 1, 3, texWidth, texHeight);
         guiGraphics.blit(TOOLTIP, x + 8, y + 8, width + 2, height + 1, 11, 3, 1, 1, texWidth, texHeight);
         guiGraphics.blit(TOOLTIP, x + 8, y + height + 9, width + 2, 3, 11, 4, 1, 3, texWidth, texHeight);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    public static List<MutableComponent> statTooltip(StatStackingType type, ItemStack stack, StatStacking<?> result, double value, DoubleFunction<String> format, boolean showMatchingTotal) {
+        var key = "relics.description.ability.stat.stacking." + type.name().toLowerCase(Locale.ROOT);
+        var stacking = Component.translatable(key);
+        var shiftDown = Screen.hasShiftDown();
+        var lines = new ArrayList<MutableComponent>();
+
+        if (shiftDown)
+            stacking = Component.translatable("relics.description.ability.stat.stacking.detail", stacking, Component.translatable(key + ".description"));
+
+        lines.add(tooltipLabel("relics.description.ability.stat.stacking").append(stacking));
+
+        if (type.ranksCopiesByStat()) {
+            var efficiency = result.efficiency(stack);
+
+            if (type == StatStackingType.BEST) {
+                if (efficiency.isPresent())
+                    lines.add(Component.translatable(key + (result.entries().getFirst().stack() == stack ? ".selected" : ".other")));
+            } else
+                efficiency.ifPresent(weight -> lines.add(tooltipLabel("relics.description.ability.stat.efficiency")
+                        .append(BigDecimal.valueOf(weight * 100D).stripTrailingZeros().toPlainString() + "%")));
+
+            if (result.entries().size() > 1)
+                result.total().ifPresent(total -> {
+                    var formatted = format.apply(total);
+
+                    if (showMatchingTotal || !formatted.equals(format.apply(value)))
+                        lines.add(tooltipLabel("relics.description.ability.stat.total").append(formatted));
+                });
+        }
+
+        if (!shiftDown || (type.ranksCopiesByStat() && type != StatStackingType.BEST)) {
+            lines.add(Component.literal(" "));
+            lines.add(shiftDown
+                    ? Component.translatable("relics.description.ability.stat.efficiency.description").withStyle(ChatFormatting.ITALIC)
+                    : Component.translatable("relics.description.researching.general.extra_info"));
+        }
+
+        return lines;
+    }
+
+    private static MutableComponent tooltipLabel(String key) {
+        return Component.empty().append(Component.translatable(key).withStyle(ChatFormatting.BOLD, ChatFormatting.UNDERLINE)).append(" ");
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    public static void drawCardTooltip(GuiGraphics graphics, Font font, List<MutableComponent> entries, int x, int y) {
+        var lines = new ArrayList<FormattedCharSequence>();
+        var maxWidth = 150;
+        var width = 0;
+
+        for (var entry : entries) {
+            var entryWidth = font.width(entry) / 2;
+
+            if (entryWidth > width)
+                width = Math.min(entryWidth + 2, maxWidth);
+
+            lines.addAll(font.split(entry, maxWidth * 2));
+        }
+
+        var left = x - width / 2 + 16;
+        var pose = graphics.pose();
+
+        pose.pushPose();
+        pose.translate(0F, 0F, 400);
+
+        drawTooltipBackground(graphics, width, lines.size() * 5, left, y);
+
+        pose.scale(0.5F, 0.5F, 0.5F);
+
+        for (var line : lines) {
+            graphics.drawString(font, line, (left + 10) * 2, (y + 9) * 2, TEXT_COLOR, false);
+            y += 5;
+        }
+
+        pose.popPose();
     }
 
     @OnlyIn(Dist.CLIENT)

@@ -143,6 +143,7 @@ public class ShockwaveBlockEntity extends Projectile {
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
         this.setBlockState(NbtUtils.readBlockState(this.getCommandSenderWorld().holderLookup(Registries.BLOCK), tag.getCompound("block_state")));
         this.setCenter(NbtUtils.readBlockPos(tag, "center").orElse(BlockPos.ZERO));
         this.setDamage(tag.getFloat("damage"));
@@ -154,6 +155,7 @@ public class ShockwaveBlockEntity extends Projectile {
     protected void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
         tag.put("block_state", NbtUtils.writeBlockState(this.getBlockState()));
         tag.put("center", NbtUtils.writeBlockPos(this.getCenter()));
         tag.putFloat("damage", this.getDamage());

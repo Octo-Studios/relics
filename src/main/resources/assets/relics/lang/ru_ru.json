@@ -109,6 +109,8 @@
   "relics.description.ability.stat.stacking.undefined": "Не определён",
   "relics.description.ability.stat.stacking.undefined.description": "тип сложения для этой характеристики не указан. По этой пометке нельзя определить, как копии взаимодействуют.",
 
+  "relics.description.researching.synergy.info.progress": "Прогресс синергии:",
+
   "relics.description.researching.ability.info.progress": "Прогресс способности:",
   "relics.description.researching.ability.info.quality": "Качество способности:",
   "relics.description.researching.ability.info.extra_info": "Качество способности, по аналогии с качеством реликвии, представляет собой среднее арифметическое качества всех имеющихся у способности характеристик и измеряется в виде очков от 1 до 5 с шагом в 0.5. Является исключительно визуальной метрикой и показывает насколько стартовые случайные характеристики способности близки к идеально возможным. Для повышения качества способности необходимо сбрасывать её случайные характеристики до получения лучшего значения.",
@@ -606,6 +608,8 @@
   "entity.relics.reflective_orb": "Сфера отражённого урона",
   "entity.relics.shadow_glaive": "Теневая глефа",
   "entity.relics.shockwave_block": "Сегмент ударной волны",
+  "entity.relics.falling_star_shockwave": "Сегмент ударной волны",
+  "entity.relics.springy_boot_shockwave": "Сегмент ударной волны",
   "entity.relics.leaves_block": "Лиственный снаряд",
   "entity.relics.life_essence": "Эссенция жизни",
   "entity.relics.death_essence": "Эссенция смерти",

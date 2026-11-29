@@ -27,7 +27,6 @@ import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstr
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSyncAstralSatchelCamera;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SWithdrawAstralSatchelItem;
 import it.hurts.sskirillss.relics.network.packets.item.cut_glass_boot.C2SCycleFluid;
-import it.hurts.sskirillss.relics.network.packets.item.jellyfish_necklace.C2SChainedElectricityPacket;
 import it.hurts.sskirillss.relics.network.packets.item.rider_flute.C2SCycleRiderFluteSlot;
 import it.hurts.sskirillss.relics.network.packets.item.kinetic_belt.C2SSetActive;
 import it.hurts.sskirillss.relics.network.packets.item.ring_of_the_seven_deadly_sins.C2SHurtPlayer;
@@ -107,9 +106,6 @@ public class NetworkHandler {
 
         // === RING OF THE SEVEN DEADLY SINS ===
         registrar.playToServer(C2SHurtPlayer.TYPE, C2SHurtPlayer.STREAM_CODEC, C2SHurtPlayer::handle);
-
-        // === JELLYFISH NECKLACE ===
-        registrar.playToServer(C2SChainedElectricityPacket.TYPE, C2SChainedElectricityPacket.STREAM_CODEC, C2SChainedElectricityPacket::handle);
 
         // === SHIELD OF RETALIATION ===
         registrar.playToServer(C2SShieldOfRetaliationRelease.TYPE, C2SShieldOfRetaliationRelease.STREAM_CODEC, C2SShieldOfRetaliationRelease::handle);

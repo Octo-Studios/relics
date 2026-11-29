@@ -216,6 +216,7 @@ public class GlitchyMantleItem extends WearableRelicItem {
                                         .selector(SelectorType.HARMFUL)
                                         .build())
                                 .stat(SynergyStatTemplate.builder("damage")
+                                        .stacking(StatStackingType.ADDITIVE)
                                         .thresholdValue(2.5D, 10D)
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
@@ -260,6 +261,9 @@ public class GlitchyMantleItem extends WearableRelicItem {
 
     public void setForcedFall(ItemStack stack, boolean state) {
         stack.set(RelicsDataComponents.GLITCHY_MANTLE_FORCED_FALL, state);
+
+        if (!state)
+            stack.remove(RelicsDataComponents.GLITCHY_MANTLE_FORCED_FALL_PENDING);
     }
 
     public double getForcedFallStartY(ItemStack stack) {
@@ -392,11 +396,19 @@ public class GlitchyMantleItem extends WearableRelicItem {
                         this.setForcedFallStartY(stack, entity.getY());
                         this.setStandTicks(stack, 0);
 
-                        if (!level.isClientSide())
-                            this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("glitch").getStatisticData().getMetricData("forced_falls").addValue(1);
+                        if (!level.isClientSide() && !canWalkOnAir(entity))
+                            stack.set(RelicsDataComponents.GLITCHY_MANTLE_FORCED_FALL_PENDING, true);
                     }
                 } else {
                     this.setStandTicks(stack, 0);
+                }
+            } else if (!level.isClientSide() && stack.getOrDefault(RelicsDataComponents.GLITCHY_MANTLE_FORCED_FALL_PENDING, false)) {
+                if (entity.isShiftKeyDown() || canWalkOnAir(entity))
+                    stack.remove(RelicsDataComponents.GLITCHY_MANTLE_FORCED_FALL_PENDING);
+                else if (!onGround && entity.getY() < this.getForcedFallStartY(stack)) {
+                    stack.remove(RelicsDataComponents.GLITCHY_MANTLE_FORCED_FALL_PENDING);
+
+                    ability.getStatisticData().getMetricData("forced_falls").addValue(1);
                 }
             }
 

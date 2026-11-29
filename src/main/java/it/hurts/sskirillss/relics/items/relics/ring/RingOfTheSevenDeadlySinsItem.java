@@ -10,6 +10,7 @@ import it.hurts.sskirillss.relics.api.relics.abilities.AbilityTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.ExperienceSourceTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.ExperienceSourcesTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate;
+import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
 import it.hurts.sskirillss.relics.api.relics.abilities.targeting.AbilityTargetingTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.targeting.SelectorType;
@@ -59,6 +60,9 @@ import top.theillusivec4.curios.api.SlotContext;
 import top.theillusivec4.curios.common.inventory.CurioSlot;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 
 public class RingOfTheSevenDeadlySinsItem extends WearableRelicItem implements ICreativeTabContent {
     @Override
@@ -139,7 +143,7 @@ public class RingOfTheSevenDeadlySinsItem extends WearableRelicItem implements I
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("early_multiplier")
-                                        .stacking(StatStackingType.MULTIPLICATIVE)
+                                        .stacking(StatStackingType.ADDITIVE)
                                         .initialValue(0.1D, 0.25D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 1D)
                                         .formatValue(value -> MathUtils.round(value * 100, 0))
@@ -378,7 +382,9 @@ public class RingOfTheSevenDeadlySinsItem extends WearableRelicItem implements I
             var rotationDelta = Math.abs(entity.getYRot() - slothData.yaw()) + Math.abs(entity.getXRot() - slothData.pitch());
 
             var stillTicks = slothData.stillTicks();
-            var gainedImmortality = false;
+            var hadImmortality = entity.hasEffect(RelicsMobEffects.IMMORTALITY);
+
+            var appliedImmortality = false;
 
             if (positionDelta > 0.0001D || rotationDelta > 0.001F) {
                 stillTicks = 0;
@@ -386,23 +392,21 @@ public class RingOfTheSevenDeadlySinsItem extends WearableRelicItem implements I
                 stillTicks++;
 
                 var requiredTicks = Math.max(1, (int) Math.round(this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("sloth").getStatData("time").getValue() * 20D));
-                var hasImmortality = entity.hasEffect(RelicsMobEffects.IMMORTALITY);
 
-                if (stillTicks >= requiredTicks && !entity.level().isClientSide()) {
-                    entity.addEffect(new MobEffectInstance(RelicsMobEffects.IMMORTALITY, 5, 0, false, false, true));
-
-                    if (!hasImmortality)
-                        gainedImmortality = true;
-                }
+                if (stillTicks >= requiredTicks && !entity.level().isClientSide())
+                    appliedImmortality = entity.addEffect(new MobEffectInstance(RelicsMobEffects.IMMORTALITY, 5, 0, false, false, true));
             }
 
             stack.set(RelicsDataComponents.RING_OF_THE_SEVEN_DEADLY_SINS_SLOTH.get(), slothData.with(entity.position(), entity.getYRot(), entity.getXRot(), stillTicks));
 
-            if (gainedImmortality)
-                this.getRelicData(entity, stack).getLevelingData().addExperience("sloth", "immortality", 1);
+            if (appliedImmortality) {
+                var relicData = this.getRelicData(entity, stack);
 
-            if (entity.hasEffect(RelicsMobEffects.IMMORTALITY))
-                this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("sloth").getStatisticData().getMetricData("immortality_duration").addValue(1D / 20D);
+                if (!hadImmortality)
+                    relicData.getLevelingData().addExperience("sloth", "immortality", 1);
+
+                relicData.getAbilitiesData().getAbilityData("sloth").getStatisticData().getMetricData("immortality_duration").addValue(1D / 20D);
+            }
         }
     }
 
@@ -598,52 +602,62 @@ public class RingOfTheSevenDeadlySinsItem extends WearableRelicItem implements I
 
             var now = attacker.level().getGameTime();
             var baseDamage = event.getNewDamage();
-            var totalModifier = 1D;
-            var ringModifiers = new ArrayList<Double>(rings.size());
+            var damage = (double) baseDamage;
 
-            for (var entry : rings) {
+            var damageChanges = new IdentityHashMap<ItemStack, Double>();
+            var multipliers = new LinkedHashMap<ItemStack, Double>();
+            var orderedRings = new LinkedHashSet<RelicStacks.Entry>();
+
+            for (var ranked : StatStacking.fromParticipants(rings, "early_multiplier").entries())
+                orderedRings.add(ranked.source());
+
+            orderedRings.addAll(rings.getEntries());
+
+            for (var entry : orderedRings) {
                 var stack = entry.stack();
 
-                if (!TargetingUtils.canHarm(attacker, event.getEntity(), stack, "wrath")) {
-                    ringModifiers.add(1D);
+                if (!TargetingUtils.canHarm(attacker, event.getEntity(), stack, "wrath"))
                     continue;
-                }
 
                 var windowTicks = Math.max(1, (int) Math.round(entry.stat("window") * 20D));
                 var state = stack.getOrDefault(RelicsDataComponents.RING_OF_THE_SEVEN_DEADLY_SINS_WRATH.get(), WrathData.create(now));
                 var delta = now - state.lastHitTick();
 
-                double modifier = 1D;
+                if (delta >= windowTicks)
+                    continue;
 
-                if (delta < windowTicks) {
-                    var mid = windowTicks / 2D;
-                    var earlyMultiplier = entry.stackedStat("early_multiplier");
-                    var lateMultiplier = entry.stackedStat("late_multiplier");
+                var mid = windowTicks / 2D;
 
-                    if (delta <= mid) {
-                        var t = delta / mid;
-                        var start = 1D + earlyMultiplier;
+                if (delta <= mid) {
+                    var stat = entry.ability().getStatData("early_multiplier");
+                    var bonus = stat.getStackedValue() * (1D - delta / mid);
 
-                        modifier = start + (1D - start) * t;
-                    } else {
-                        var t = (delta - mid) / Math.max(1D, windowTicks - mid);
-                        var end = 1D - lateMultiplier;
+                    if (stat.getTemplate() != null && stat.getTemplate().getStacking().getType() == StatStackingType.ADDITIVE) {
+                        var extraDamage = baseDamage * bonus;
 
-                        modifier = 1D + (end - 1D) * t;
-                    }
+                        damage += extraDamage;
+                        damageChanges.put(stack, extraDamage);
+                    } else
+                        multipliers.put(stack, 1D + bonus);
+                } else {
+                    var t = (delta - mid) / Math.max(1D, windowTicks - mid);
+
+                    multipliers.put(stack, 1D - entry.stackedStat("late_multiplier") * t);
                 }
-
-                ringModifiers.add(modifier);
-                totalModifier *= modifier;
             }
 
-            event.setNewDamage((float) (baseDamage * totalModifier));
+            for (var ring : multipliers.entrySet()) {
+                var previousDamage = damage;
 
-            for (var i = 0; i < rings.size(); i++) {
-                var entry = rings.getEntries().get(i);
+                damage *= ring.getValue();
+                damageChanges.put(ring.getKey(), damage - previousDamage);
+            }
+
+            event.setNewDamage((float) damage);
+
+            for (var entry : orderedRings) {
                 var stack = entry.stack();
-                var modifier = ringModifiers.get(i);
-                var extraDamage = baseDamage * (modifier - 1D);
+                var extraDamage = damageChanges.getOrDefault(stack, 0D);
 
                 entry.addMetric("windows", 1);
                 entry.addExperience("timing", Math.abs(extraDamage));

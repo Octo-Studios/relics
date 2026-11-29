@@ -26,9 +26,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
@@ -354,14 +352,7 @@ public class BigAbilityCardWidget extends AbstractDescriptionWidget implements I
         if (!abilityData.isUnlocked() || !abilityData.hasStats())
             return;
 
-        PoseStack poseStack = guiGraphics.pose();
-
-        List<FormattedCharSequence> tooltip = Lists.newArrayList();
-
-        int maxWidth = 150;
-        int renderWidth = 0;
-
-        List<MutableComponent> entries = Lists.newArrayList(
+        var entries = Lists.newArrayList(
                 Component.empty().append(Component.translatable("relics.description.researching.ability.info.progress").withStyle(ChatFormatting.BOLD, ChatFormatting.UNDERLINE)).append(" " + abilityData.getProgressPercent() + "%"),
                 Component.literal("").append(Component.translatable("relics.description.researching.ability.info.quality").withStyle(ChatFormatting.BOLD).withStyle(ChatFormatting.UNDERLINE)).append(" " + MathUtils.round(abilityData.calculateQuality() / 2F, 1) + "/" + abilityData.getMaxQuality() / 2),
                 Component.literal(" ")
@@ -372,32 +363,7 @@ public class BigAbilityCardWidget extends AbstractDescriptionWidget implements I
         else
             entries.add(Component.translatable("relics.description.researching.general.extra_info"));
 
-        for (MutableComponent entry : entries) {
-            int entryWidth = (minecraft.font.width(entry) / 2);
-
-            if (entryWidth > renderWidth)
-                renderWidth = Math.min(entryWidth + 2, maxWidth);
-
-            tooltip.addAll(minecraft.font.split(entry, maxWidth * 2));
-        }
-
-        poseStack.pushPose();
-
-        poseStack.translate(0F, 0F, 400);
-
-        DescriptionUtils.drawTooltipBackground(guiGraphics, renderWidth, tooltip.size() * 5, (this.getX() - renderWidth / 2) + 16, this.getY() + this.getHeight() - 2);
-
-        poseStack.scale(0.5F, 0.5F, 0.5F);
-
-        int yOff = 0;
-
-        for (FormattedCharSequence entry : tooltip) {
-            guiGraphics.drawString(minecraft.font, entry, ((this.getX() - renderWidth / 2) + 14 + 12) * 2, ((this.getY() + yOff + this.getHeight() - 2 + 9) * 2), DescriptionUtils.TEXT_COLOR, false);
-
-            yOff += 5;
-        }
-
-        poseStack.popPose();
+        DescriptionUtils.drawCardTooltip(guiGraphics, minecraft.font, entries, getX(), getY() + getHeight() - 2);
     }
 
     @Override

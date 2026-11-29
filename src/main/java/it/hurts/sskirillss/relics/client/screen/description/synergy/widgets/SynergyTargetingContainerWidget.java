@@ -162,7 +162,9 @@ public class SynergyTargetingContainerWidget extends DescriptionContainerWidget 
         if (player == null || stack == null || !(stack.getItem() instanceof IRelicItem relic) || !(this.getScreen() instanceof SynergyDescriptionScreen screen))
             return null;
 
-        return relic.getRelicData(player, stack).getAbilitiesData().getSynergyData(screen.getSelectedSynergy());
+        var synergy = relic.getRelicData(player, stack).getAbilitiesData().getSynergyData(screen.getSelectedSynergy());
+
+        return synergy != null && synergy.isUnlocked() ? synergy : null;
     }
 
     private List<TargetingRow> getRows(SynergyData data) {

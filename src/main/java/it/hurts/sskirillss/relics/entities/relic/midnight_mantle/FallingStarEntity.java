@@ -209,7 +209,7 @@ public class FallingStarEntity extends ThrowableProjectile {
 
                     var surfacePos = new BlockPos(entryPos.getX(), groundY, entryPos.getZ());
 
-                    var shockwave = new FallingStarShockwaveBlockEntity(RelicsEntities.SHOCKWAVE_BLOCK.get(), level);
+                    var shockwave = new FallingStarShockwaveBlockEntity(RelicsEntities.FALLING_STAR_SHOCKWAVE.get(), level);
 
                     shockwave.setPos(surfacePos.getX() + 0.5F, surfacePos.getY(), surfacePos.getZ() + 0.5F);
                     shockwave.setBlockState(level.getBlockState(surfacePos));
@@ -293,6 +293,7 @@ public class FallingStarEntity extends ThrowableProjectile {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
         tag.putFloat("bounce_chance", this.getBounceChance());
         tag.putInt("radius", this.getRadius());
         tag.putFloat("damage", this.getDamage());
@@ -304,6 +305,7 @@ public class FallingStarEntity extends ThrowableProjectile {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
         this.setBounceChance(tag.getFloat("bounce_chance"));
         this.setRadius(tag.getInt("radius"));
         this.setDamage(tag.getFloat("damage"));

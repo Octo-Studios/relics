@@ -1,5 +1,7 @@
 package it.hurts.sskirillss.relics.entities;
 
+import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.api.relics.abilities.targeting.SelectorType;
 import it.hurts.sskirillss.relics.utils.FlawlessUtils;
 import it.hurts.sskirillss.relics.utils.ParticleUtils;
 import it.hurts.sskirillss.relics.utils.TargetingUtils;
@@ -31,6 +33,9 @@ public class ChainedElectricityEntity extends ThrowableProjectile {
     @Getter
     @Setter
     private ItemStack stack = ItemStack.EMPTY;
+    @Getter
+    @Setter
+    private long lastTrailTick;
     @Nullable
     private UUID previousEntityUuid;
 
@@ -154,6 +159,7 @@ public class ChainedElectricityEntity extends ThrowableProjectile {
 
     private void hurtEntitiesOnChain(Level level, Vec3 start, Vec3 end) {
         var damage = this.getDamage();
+        var stack = this.getStack();
 
         if (damage <= 0F)
             return;
@@ -170,10 +176,19 @@ public class ChainedElectricityEntity extends ThrowableProjectile {
                 Math.max(start.z, end.z) + radius
         );
 
-        for (var target : level.getEntitiesOfClass(LivingEntity.class, segmentBox,
-                entity -> entity != owner && TargetingUtils.canHarmSynergy(owner, entity, this.getStack(), "electricity"))) {
-            if (target.getBoundingBox().inflate(0.1D).clip(start, end).isPresent())
-                TargetingUtils.hurtEnemyBySynergy(target, level.damageSources().thrown(owner instanceof LivingEntity livingOwner ? livingOwner : this, this), damage, this.getStack(), "electricity");
+        for (var target : level.getEntitiesOfClass(LivingEntity.class, segmentBox, entity -> entity != owner)) {
+            if (target.getBoundingBox().inflate(0.1D).clip(start, end).isEmpty())
+                continue;
+
+            if (stack.getItem() instanceof IRelicItem relic) {
+                var source = owner instanceof LivingEntity living ? living : target;
+                var synergy = relic.getRelicData(source, stack).getAbilitiesData().getSynergyData("electricity");
+
+                if (synergy == null || !TargetingUtils.canAffect(owner, target, synergy, SelectorType.HARMFUL))
+                    continue;
+            }
+
+            target.hurt(level.damageSources().thrown(this, owner), damage);
         }
     }
 
@@ -203,7 +218,7 @@ public class ChainedElectricityEntity extends ThrowableProjectile {
         tag.putFloat("damage", this.getDamage());
         tag.putInt("lifetime", this.getLifetime());
         tag.putBoolean("flawless", this.isFlawless());
-        tag.putInt("previousEntityId", this.getPreviousEntityId());
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
 
         if (this.previousEntityUuid != null)
             tag.putUUID("previousEntityUuid", this.previousEntityUuid);
@@ -216,8 +231,9 @@ public class ChainedElectricityEntity extends ThrowableProjectile {
         this.setDamage(tag.getFloat("damage"));
         this.setLifetime(tag.getInt("lifetime"));
         this.setFlawless(tag.getBoolean("flawless"));
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
+        this.getEntityData().set(PREVIOUS_ENTITY_ID, -1);
         this.previousEntityUuid = tag.hasUUID("previousEntityUuid") ? tag.getUUID("previousEntityUuid") : null;
-        this.setPreviousEntityId(tag.getInt("previousEntityId"));
     }
 
     @Override

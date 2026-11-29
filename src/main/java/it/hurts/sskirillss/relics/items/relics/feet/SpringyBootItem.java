@@ -44,6 +44,8 @@ import net.neoforged.neoforge.event.entity.living.LivingEvent;
 import org.joml.Vector3f;
 import top.theillusivec4.curios.api.SlotContext;
 
+import java.util.LinkedHashMap;
+
 public class SpringyBootItem extends WearableRelicItem {
     @Override
     public RelicTemplate constructDefaultRelicTemplate() {
@@ -298,6 +300,8 @@ public class SpringyBootItem extends WearableRelicItem {
             var totalModifier = 0D;
             var totalLeaps = 0;
 
+            var modifiers = new LinkedHashMap<RelicStacks.Entry, Double>();
+
             for (var entry : RelicStacks.of(entity, RelicsItems.SPRINGY_BOOT.get(), "bounce").withRank("strike")) {
                 var stack = entry.stack();
                 var relic = (SpringyBootItem) entry.relic();
@@ -308,24 +312,25 @@ public class SpringyBootItem extends WearableRelicItem {
                 if (!TargetingUtils.canHarm(entity, event.getEntity(), stack, "bounce"))
                     continue;
 
-                var leaps = relic.getLeaps(stack);
-
-                if (totalLeaps < leaps)
-                    totalLeaps = leaps;
-
                 var modifier = entry.stackedStat("damage_modifier");
 
+                totalLeaps = Math.max(totalLeaps, relic.getLeaps(stack));
                 totalModifier += modifier;
 
-                var damage = event.getNewDamage() * leaps * modifier;
+                modifiers.put(entry, modifier);
+            }
+
+            var baseDamage = event.getNewDamage();
+
+            event.setNewDamage((float) (baseDamage + baseDamage * totalLeaps * totalModifier));
+
+            for (var contribution : modifiers.entrySet()) {
+                var entry = contribution.getKey();
+                var damage = baseDamage * totalLeaps * contribution.getValue();
 
                 entry.addMetric("additional_damage", damage);
                 entry.addExperience("strike", damage);
             }
-
-            var damage = event.getNewDamage() * totalLeaps * totalModifier;
-
-            event.setNewDamage((float) (event.getNewDamage() + damage));
         }
     }
 }

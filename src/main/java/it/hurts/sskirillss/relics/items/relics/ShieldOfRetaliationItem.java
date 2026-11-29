@@ -182,13 +182,20 @@ public class ShieldOfRetaliationItem extends RelicItem {
         return Math.max(1, (int) Math.round(ability.getStatData("window").getValue() * 20D));
     }
 
-    private int getCooldownTicks(Player player, ItemStack stack) {
+    private void startCooldown(Player player, ItemStack stack) {
         var ability = this.getRelicData(player, stack).getAbilitiesData().getAbilityData("retaliation");
 
         if (!ability.canPlayerUse(player))
-            return 0;
+            return;
 
-        return Math.max(1, (int) Math.round(ability.getStatData("cooldown").getValue() * 20D));
+        var ticks = Math.max(1, (int) Math.round(ability.getStatData("cooldown").getValue() * 20D));
+
+        stack.set(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN, ticks);
+        stack.set(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN_DURATION, ticks);
+    }
+
+    private static int getCooldownTicks(ItemStack stack) {
+        return stack.getOrDefault(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN, 0);
     }
 
     private static int getActiveTicks(ItemStack stack) {
@@ -268,12 +275,8 @@ public class ShieldOfRetaliationItem extends RelicItem {
             setMissedTicks(stack, Math.max(1, (int) Math.round(ability.getStatData("miss_duration").getValue() * 20D)));
         }
 
-        if (wasActive && stack.getItem() instanceof ShieldOfRetaliationItem relic) {
-            var cooldown = relic.getCooldownTicks(player, stack);
-
-            if (cooldown > 0)
-                player.getCooldowns().addCooldown(relic, cooldown);
-        }
+        if (wasActive && stack.getItem() instanceof ShieldOfRetaliationItem relic)
+            relic.startCooldown(player, stack);
 
         setActiveTicks(stack, 0);
         setActiveDuration(stack, 0);
@@ -669,10 +672,12 @@ public class ShieldOfRetaliationItem extends RelicItem {
         var stack = player.getItemInHand(hand);
         var ticks = this.getParryTicks(player, stack);
 
-        if (ticks <= 0 || isReleaseLocked(stack) || player.getCooldowns().isOnCooldown(this))
+        if (ticks <= 0 || getCooldownTicks(stack) > 0 || isReleaseLocked(stack) || player.isUsingItem() || player.getCooldowns().isOnCooldown(this))
             return InteractionResultHolder.pass(stack);
 
-        if (!level.isClientSide()) {
+        player.startUsingItem(hand);
+
+        if (!level.isClientSide() && isParryStack(player, stack)) {
             setActiveTicks(stack, ticks);
             setActiveDuration(stack, ticks);
             setSucceeded(stack, false);
@@ -680,8 +685,6 @@ public class ShieldOfRetaliationItem extends RelicItem {
             setReleaseLocked(stack, false);
             setCapturedProjectiles(stack, List.of());
         }
-
-        player.startUsingItem(hand);
 
         return InteractionResultHolder.consume(stack);
     }
@@ -693,8 +696,12 @@ public class ShieldOfRetaliationItem extends RelicItem {
         if (level.isClientSide() || !(entity instanceof Player player))
             return;
 
-        var ticks = getActiveTicks(stack);
+        var cooldown = getCooldownTicks(stack);
 
+        if (cooldown > 0)
+            stack.set(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN, cooldown - 1);
+
+        var ticks = getActiveTicks(stack);
         var missedTicks = getMissedTicks(stack);
 
         if (stack.getOrDefault(RelicsDataComponents.SHIELD_OF_RETALIATION_MISSED, false) && missedTicks > 0) {
@@ -737,6 +744,14 @@ public class ShieldOfRetaliationItem extends RelicItem {
     }
 
     @Override
+    public void onStopUsing(ItemStack stack, LivingEntity livingEntity, int timeCharged) {
+        super.onStopUsing(stack, livingEntity, timeCharged);
+
+        if (!livingEntity.level().isClientSide() && livingEntity instanceof Player player && getActiveTicks(stack) > 0)
+            finishParry(player, stack, true);
+    }
+
+    @Override
     public UseAnim getUseAnimation(ItemStack stack) {
         return UseAnim.BLOCK;
     }
@@ -748,6 +763,9 @@ public class ShieldOfRetaliationItem extends RelicItem {
 
     @Override
     public int getBarColor(ItemStack stack) {
+        if (getActiveTicks(stack) <= 0)
+            return 0x55AAFF;
+
         var max = Math.max(1, getActiveDuration(stack));
 
         return Mth.hsvToRgb(Math.max(0F, (float) getActiveTicks(stack) / max) / 3F, 1F, 1F);
@@ -755,14 +773,17 @@ public class ShieldOfRetaliationItem extends RelicItem {
 
     @Override
     public int getBarWidth(ItemStack stack) {
-        var max = Math.max(1, getActiveDuration(stack));
+        var ticks = getActiveTicks(stack);
 
-        return (int) Math.ceil((13F * getActiveTicks(stack)) / max);
+        if (ticks > 0)
+            return (int) Math.ceil(13F * ticks / Math.max(1, getActiveDuration(stack)));
+
+        return (int) Math.ceil(13F * getCooldownTicks(stack) / stack.getOrDefault(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN_DURATION, 1));
     }
 
     @Override
     public boolean isBarVisible(ItemStack stack) {
-        return getActiveTicks(stack) > 0;
+        return getActiveTicks(stack) > 0 || getCooldownTicks(stack) > 0;
     }
 
     @EventBusSubscriber(modid = Relics.MODID)
@@ -836,10 +857,7 @@ public class ShieldOfRetaliationItem extends RelicItem {
                         .build());
 
                 if (!ability.getRankModifierData("guard").isEnabled()) {
-                    var cooldown = relic.getCooldownTicks(player, stack);
-
-                    if (cooldown > 0)
-                        player.getCooldowns().addCooldown(relic, cooldown);
+                    relic.startCooldown(player, stack);
 
                     setActiveTicks(stack, 0);
                     setActiveDuration(stack, 0);
@@ -886,7 +904,9 @@ public class ShieldOfRetaliationItem extends RelicItem {
 
             var useDown = minecraft.options.keyUse.isDown();
 
-            if (wasUseDown && !useDown)
+            if (useDown)
+                releaseSyncTicks = 0;
+            else if (wasUseDown)
                 releaseSyncTicks = 5;
 
             if (releaseSyncTicks > 0) {

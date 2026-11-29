@@ -342,21 +342,14 @@ public class LeafyMantleItem extends WearableRelicItem {
                 return;
 
             var damageToThreshold = health - 0.1F;
-            var remaining = damage - damageToThreshold;
-            var diff = absorption - remaining;
+            var damageToNegate = damage - damageToThreshold - absorption;
 
-            if (diff > 0)
+            if (damageToNegate <= 0)
                 return;
 
             for (var entry : RelicStacks.of(entity, RelicsItems.LEAFY_MANTLE.get(), "revival")) {
                 var stack = entry.stack();
                 var relic = (LeafyMantleItem) entry.relic();
-
-                if (diff > 0)
-                    break;
-
-                if (!level.isClientSide())
-                    relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("revival").getStatisticData().getMetricData("damage_negated").addValue(Math.abs(diff));
 
                 var radius = (int) relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("revival").getStatData("radius").getValue();
                 var heal = (float) relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("revival").getStatData("heal").getValue();
@@ -372,15 +365,19 @@ public class LeafyMantleItem extends WearableRelicItem {
                         .sorted(Comparator.comparingDouble(pos -> pos.distSqr(center)))
                         .toList();
 
-                var potential = positions.size() * heal;
-
-                if (potential + diff < 0)
+                if (positions.size() * heal < damageToNegate)
                     continue;
 
                 var blocks = 0;
+                var diff = -damageToNegate;
 
                 for (var pos : positions) {
                     ServerScheduler.schedule(blocks + random.nextInt(10), () -> {
+                        var state = level.getBlockState(pos);
+
+                        if (!state.is(BlockTags.LEAVES) || !level.destroyBlock(pos, false))
+                            return;
+
                         var leaves = new LeavesBlockEntity(RelicsEntities.LEAVES_BLOCK.get(), level);
 
                         var posVec = new Vec3(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D);
@@ -393,15 +390,13 @@ public class LeafyMantleItem extends WearableRelicItem {
                         leaves.setDeltaMovement(perpendicular.scale(0.5F + random.nextFloat()));
                         leaves.setFlawless(relic.getRelicData(entity, stack).isVisuallyFlawless());
                         leaves.setPos(posVec.x(), posVec.y(), posVec.z());
-                        leaves.setBlockState(level.getBlockState(pos));
+                        leaves.setBlockState(state);
                         leaves.setTarget(entity);
                         leaves.setOwner(entity);
                         leaves.setDamage(heal);
                         leaves.setStack(stack);
 
                         level.addFreshEntity(leaves);
-
-                        level.destroyBlock(pos, false);
 
                         if (!level.isClientSide()) {
                             relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("revival").getStatisticData().getMetricData("leaves_consumed").addValue(1);
@@ -418,17 +413,18 @@ public class LeafyMantleItem extends WearableRelicItem {
                         break;
                 }
 
-                if (blocks > 0) {
-                    event.setNewDamage(damageToThreshold);
+                event.setNewDamage(damageToThreshold);
 
-                    if (diff > 0) {
-                        var healAmount = diff;
+                if (!level.isClientSide())
+                    entry.addMetric("damage_negated", damageToNegate);
 
-                        ServerScheduler.schedule(1, () -> {
-                            entity.heal(healAmount);
-                        });
-                    }
+                if (diff > 0) {
+                    var healAmount = diff;
+
+                    ServerScheduler.schedule(1, () -> entity.heal(healAmount));
                 }
+
+                break;
             }
         }
 

@@ -181,6 +181,7 @@ public class LeavesBlockEntity extends ThrowableProjectile implements ITargetabl
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
         tag.put("block_state", NbtUtils.writeBlockState(this.getBlockState()));
         tag.putFloat("damage", this.getDamage());
         tag.putFloat("paralysis", this.getParalysis());
@@ -191,6 +192,7 @@ public class LeavesBlockEntity extends ThrowableProjectile implements ITargetabl
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
         this.setBlockState(NbtUtils.readBlockState(this.getCommandSenderWorld().holderLookup(Registries.BLOCK), tag.getCompound("block_state")));
         this.setDamage(tag.getFloat("damage"));
         this.setParalysis(tag.getFloat("paralysis"));

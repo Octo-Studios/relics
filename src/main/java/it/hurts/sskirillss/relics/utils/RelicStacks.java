@@ -107,7 +107,7 @@ public final class RelicStacks implements Iterable<RelicStacks.Entry> {
             return new RelicStacks(entity, sources.stream().filter(predicate).map(Source::entry).toList());
         }
 
-        public StatStacking stacking(String stat) {
+        public StatStacking<Entry> stacking(String stat) {
             return StatStacking.fromParticipants(forStat(stat), stat);
         }
     }

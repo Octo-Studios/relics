@@ -19,6 +19,7 @@ import it.hurts.sskirillss.relics.api.relics.synergies.conditions.RelicCondition
 import it.hurts.sskirillss.relics.api.relics.synergies.stats.SynergyStatTemplate;
 import it.hurts.sskirillss.relics.entities.ChainedElectricityEntity;
 import it.hurts.sskirillss.relics.init.RelicsDataComponents;
+import it.hurts.sskirillss.relics.init.RelicsEntities;
 import it.hurts.sskirillss.relics.init.RelicsItems;
 import it.hurts.sskirillss.relics.init.RelicsRelicContainers;
 import it.hurts.sskirillss.relics.init.RelicsScalingModels;
@@ -27,7 +28,6 @@ import it.hurts.sskirillss.relics.items.relics.base.data.loot.LootTemplate;
 import it.hurts.sskirillss.relics.items.relics.base.data.loot.misc.LootEntries;
 import it.hurts.sskirillss.relics.items.relics.base.data.research.ResearchTemplate;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
-import it.hurts.sskirillss.relics.network.packets.item.jellyfish_necklace.C2SChainedElectricityPacket;
 import it.hurts.sskirillss.relics.network.packets.item.kinetic_belt.C2SSetActive;
 import it.hurts.sskirillss.relics.utils.EntityUtils;
 import it.hurts.sskirillss.relics.utils.MathUtils;
@@ -35,6 +35,7 @@ import it.hurts.sskirillss.relics.utils.ParticleUtils;
 import it.hurts.sskirillss.relics.utils.RelicStacks;
 import it.hurts.sskirillss.relics.utils.TargetingUtils;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -143,12 +144,14 @@ public class KineticBeltItem extends SlotBeltItem {
                                         .selector(SelectorType.HARMFUL)
                                         .build())
                                 .stat(SynergyStatTemplate.builder("damage")
+                                        .stacking(StatStackingType.ADDITIVE)
                                         .thresholdValue(1, 5)
-                                        .formatValue(value -> value)
+                                        .formatValue(Double::floatValue)
                                         .build())
                                 .stat(SynergyStatTemplate.builder("lifetime")
+                                        .stacking(StatStackingType.BEST)
                                         .thresholdValue(2, 10)
-                                        .formatValue(value -> value)
+                                        .rounding(Math::floor)
                                         .build())
                                 .condition(RelicConditionTemplate.builder(RelicsItems.KINETIC_BELT::get)
                                         .container(RelicsRelicContainers.CURIOS.get())
@@ -189,24 +192,48 @@ public class KineticBeltItem extends SlotBeltItem {
         return stack.getOrDefault(RelicsDataComponents.KINETIC_BELT_LANDED, false);
     }
 
-    private ChainedElectricityEntity getLastElectricityEntity(LivingEntity owner, ItemStack stack) {
-        var entityId = stack.getOrDefault(RelicsDataComponents.KINETIC_BELT_LAST_ELECTRICITY_ID, -1);
+    private void spawnElectricity(ServerPlayer player, ItemStack stack, Vec3 position) {
+        var relic = this.getRelicData(player, stack);
+        var synergy = relic.getAbilitiesData().getSynergyData("electricity");
 
-        if (entityId < 0)
-            return null;
+        if (synergy == null)
+            return;
 
-        var raw = owner.level().getEntity(entityId);
+        var pairing = synergy.getPairing(this::isActive);
 
-        if (raw instanceof ChainedElectricityEntity electricity && electricity.isAlive())
-            return electricity;
+        if (pairing.kits().isEmpty() || pairing.kits().getFirst().stack() != stack)
+            return;
 
-        this.setLastElectricityEntityId(stack, -1);
+        var level = player.serverLevel();
+        var tick = level.getGameTime();
+        var previousId = stack.getOrDefault(RelicsDataComponents.KINETIC_BELT_LAST_ELECTRICITY_ID, -1);
+        var previous = level.getEntity(previousId) instanceof ChainedElectricityEntity segment && segment.isAlive()
+                && segment.getOwner() == player && segment.getStack() == stack && segment.getLastTrailTick() >= tick - 1 ? segment : null;
+        var distance = previous == null ? Double.MAX_VALUE : previous.distanceToSqr(position);
 
-        return null;
-    }
+        if (previous != null && (previous.getLastTrailTick() == tick || distance < 1D)) {
+            previous.setLastTrailTick(tick);
+            return;
+        }
 
-    private void setLastElectricityEntityId(ItemStack stack, int entityId) {
-        stack.set(RelicsDataComponents.KINETIC_BELT_LAST_ELECTRICITY_ID, entityId);
+        var kit = pairing.kits().getFirst();
+        var damage = synergy.getStatData("damage");
+        var lifetime = synergy.getStatData("lifetime");
+        var electricity = new ChainedElectricityEntity(RelicsEntities.KINETIC_ELECTRICITY.get(), level);
+
+        electricity.setLifetime(Math.max(1, (int) lifetime.getStacking(pairing).total().orElseGet(() -> lifetime.getValue(kit))));
+        electricity.setDamage(Math.max(0F, (float) damage.getStacking(pairing).total().orElseGet(() -> damage.getValue(kit))));
+        electricity.setFlawless(relic.isVisuallyFlawless());
+        electricity.setPos(position);
+        electricity.setOwner(player);
+        electricity.setStack(stack);
+        electricity.setLastTrailTick(tick);
+
+        if (previous != null && distance <= 100D)
+            electricity.setPreviousEntity(previous);
+
+        if (level.addFreshEntity(electricity))
+            stack.set(RelicsDataComponents.KINETIC_BELT_LAST_ELECTRICITY_ID, electricity.getId());
     }
 
     @Override
@@ -220,29 +247,21 @@ public class KineticBeltItem extends SlotBeltItem {
         if (!this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("gliding").isAvailable() || this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("gliding").getMode().equals("disabled")) {
             EntityUtils.removeAttribute(entity, Attributes.GRAVITY, AttributeModifier.Operation.ADD_MULTIPLIED_TOTAL, gravityAttributeId);
 
-            if (!level.isClientSide())
-                this.setLastElectricityEntityId(stack, -1);
-
             return;
         }
         var random = level.getRandom();
         var isActive = this.isActive(stack);
         var isLanded = this.isLanded(stack);
 
-        if (!level.isClientSide() && !isActive)
-            this.setLastElectricityEntityId(stack, -1);
-
         var onGround = entity.onGround();
 
         var hasAttribute = EntityUtils.hasAttribute(entity, Attributes.GRAVITY, gravityAttributeId);
 
-        if (level.isClientSide()) {
-            if (entity instanceof LocalPlayer player) {
-                if (player.input.jumping && !player.isFallFlying() && !player.getAbilities().flying && !player.isSwimming())
-                    NetworkHandler.sendToServer(new C2SSetActive(slotContext.identifier(), slotContext.index(), true));
-                else if (isActive)
-                    NetworkHandler.sendToServer(new C2SSetActive(slotContext.identifier(), slotContext.index(), false));
-            }
+        if (level.isClientSide() && entity instanceof LocalPlayer player) {
+            var shouldBeActive = player.input.jumping && !player.isFallFlying() && !player.getAbilities().flying && !player.isSwimming();
+
+            if (shouldBeActive != isActive)
+                NetworkHandler.sendToServer(new C2SSetActive(slotContext.identifier(), slotContext.index(), shouldBeActive));
         }
 
         if (isLanded) {
@@ -298,21 +317,8 @@ public class KineticBeltItem extends SlotBeltItem {
             var speedBackOffset = backOffset + Math.min(horizontalDistance * 0.5D, 1.4D);
             var electricitySpawnPosition = prevPosition.add(laggedMovementDelta).subtract(forward.scale(speedBackOffset));
 
-            if (level.isClientSide() && this.getRelicData(entity, stack).getAbilitiesData().getSynergyData("electricity").isUnlocked()
-                    && this.getRelicData(entity, stack).getAbilitiesData().getSynergyData("electricity").getMode().equals("enabled")) {
-                var synergy = this.getRelicData(entity, stack).getAbilitiesData().getSynergyData("electricity");
-
-                NetworkHandler.sendToServer(new C2SChainedElectricityPacket(
-                        electricitySpawnPosition.x,
-                        electricitySpawnPosition.y + entity.getBbHeight() / 2F - 0.15F,
-                        electricitySpawnPosition.z,
-                        (float) synergy.getStatData("damage").getValue(),
-                        (int) synergy.getStatData("lifetime").getValue(),
-                        this.getRelicData(entity, stack).isVisuallyFlawless(),
-                        slotContext.identifier(),
-                        slotContext.index()
-                ));
-            }
+            if (entity instanceof ServerPlayer player)
+                this.spawnElectricity(player, stack, electricitySpawnPosition.add(0D, entity.getBbHeight() / 2F - 0.15F, 0D));
 
             for (var i = 0; i <= spawnCount; i++) {
                 var t = spawnCount == 0 ? 0 : (double) i / spawnCount;

@@ -41,6 +41,7 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDropsEvent;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 
 public class HuntingBeltItem extends SlotBeltItem {
     @Override
@@ -265,8 +266,12 @@ public class HuntingBeltItem extends SlotBeltItem {
                 if (!revivalBelts.isEmpty()) {
                     var attribute = entity.getAttribute(Attributes.MAX_HEALTH);
                     var baseHealth = attribute != null ? attribute.getBaseValue() : entity.getMaxHealth();
-                    var cost = StatStacking.fromParticipants(revivalBelts, "revival_cost").total();
-                    var requiredHealth = Math.max(1D, baseHealth * cost.orElseGet(() -> revivalBelts.min("revival_cost")));
+                    var stacking = StatStacking.fromParticipants(revivalBelts, "revival_cost");
+                    var cost = stacking.total();
+                    var source = cost.isPresent() ? stacking.entries().getFirst().source() : revivalBelts.getEntries().stream()
+                            .min(Comparator.comparingDouble(entry -> entry.stat("revival_cost")))
+                            .orElseThrow();
+                    var requiredHealth = Math.max(1D, baseHealth * cost.orElseGet(() -> source.stat("revival_cost")));
 
                     var boneStack = new ItemStack(RelicsItems.PET_BONE.get());
 
@@ -276,10 +281,8 @@ public class HuntingBeltItem extends SlotBeltItem {
                     entity.spawnAtLocation(boneStack);
                     entity.getPersistentData().putBoolean(BONE_DROP_TAG, true);
 
-                    for (var entry : revivalBelts) {
-                        entry.addExperience("bone_drop", 1);
-                        entry.addMetric("pet_bones", 1);
-                    }
+                    source.addExperience("bone_drop", 1);
+                    source.addMetric("pet_bones", 1);
                 }
             }
 

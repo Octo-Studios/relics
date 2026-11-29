@@ -305,6 +305,12 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
         return entity.isInLiquid() || entity.isInRain();
     }
 
+    private static RelicStacks.Entry getStatSource(StatStacking<RelicStacks.Entry> stacking, RelicStacks activeStacks) {
+        var entries = stacking.entries();
+
+        return entries.isEmpty() ? activeStacks.getController() : entries.getFirst().source();
+    }
+
     @Override
     public void curioTick(SlotContext slotContext, ItemStack stack) {
         var entity = slotContext.entity();
@@ -352,13 +358,17 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
             if (rings != this.getRings(stack))
                 this.setRings(stack, rings);
 
-            var cooldownTicks = (int) Math.round(shock.stacking("cooldown").clampedTotal(0D) * 20D);
+            var cooldownStacking = shock.stacking("cooldown");
+            var cooldownTicks = (int) Math.round(cooldownStacking.clampedTotal(0D) * 20D);
             var radius = shock.stacking("radius").clampedTotal(0D);
             var knockback = shock.stacking("knockback").clampedTotal(0D);
-            var paralysis = shock.stacking("paralysis").clampedTotal(0D);
+            var paralysisStacking = shock.stacking("paralysis");
+            var paralysis = paralysisStacking.clampedTotal(0D);
             var distance = shock.stacking("distance").clampedTotal(0D);
-            var bounces = (int) shock.stacking("bounces").clampedTotal(0D);
-            var damage = shock.stacking("damage").clampedTotal(0D);
+            var bounceStacking = shock.stacking("bounces");
+            var bounces = (int) bounceStacking.clampedTotal(0D);
+            var damageStacking = shock.stacking("damage");
+            var damage = damageStacking.clampedTotal(0D);
             var conductorUnlocked = activeShockStacks.any("conductor");
             var chargeUnlocked = activeShockStacks.any("charge");
             var damageModifier = conductorUnlocked ? shock.stacking("damage_modifier").clampedTotal(0D) : 0D;
@@ -373,8 +383,12 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
                     this.setCooldown(stack, cooldownTicks);
 
                     if (!level.isClientSide()) {
-                        this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("rings_accumulated").addValue(1);
-                        this.getRelicData(entity, stack).getLevelingData().addExperience("shock", "rings_accumulating", 1);
+                        var source = getStatSource(cooldownStacking, activeShockStacks);
+
+                        if (!source.mode().equals("disabled")) {
+                            source.addMetric("rings_accumulated", 1);
+                            source.addExperience("rings_accumulating", 1);
+                        }
                     }
                 }
             }
@@ -390,6 +404,10 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
             var collidedEntities = level.getEntitiesOfClass(LivingEntity.class, entity.getBoundingBox().inflate(0.5F), predicate);
 
             if (rings > 0 && !collidedEntities.isEmpty()) {
+                var paralysisSource = getStatSource(paralysisStacking, activeShockStacks);
+                var bounceStack = getStatSource(bounceStacking, activeShockStacks).stack();
+                var damageStack = getStatSource(damageStacking, activeShockStacks).stack();
+
                 for (var target : level.getEntitiesOfClass(LivingEntity.class, entity.getBoundingBox().inflate(0.5F).inflate(radius), predicate)) {
                     var diff = target.position().add(0, target.getBbHeight() / 2D, 0).subtract(entity.position());
                     var totalKnockback = 0.5D * knockback;
@@ -397,7 +415,7 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
                     if (!level.isClientSide()) {
                         TargetingUtils.addHarmfulEffect(target, new MobEffectInstance(RelicsMobEffects.PARALYSIS, (int) (paralysis * 20), 0, false, true), entity, stack, "shock");
 
-                        this.getRelicData(entity, stack).getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("rings_paralysis").addValue(paralysis);
+                        paralysisSource.addMetric("rings_paralysis", paralysis);
                     }
 
                     target.setDeltaMovement(diff.normalize().multiply(totalKnockback, totalKnockback / 2F, totalKnockback));
@@ -413,6 +431,8 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
                     spark.setTarget(target);
                     spark.setOwner(entity);
                     spark.setStack(stack);
+                    spark.setBounceStack(bounceStack);
+                    spark.setDamageStack(damageStack);
 
                     level.addFreshEntity(spark);
 
@@ -567,13 +587,16 @@ public class JellyfishNecklaceItem extends WearableRelicItem {
             var uuid = target.getStringUUID();
 
             if (!targets.contains(uuid)) {
-                var paralysis = shock.stacking("paralysis").clampedTotal(0D);
+                var paralysisStacking = shock.stacking("paralysis");
+                var paralysis = paralysisStacking.clampedTotal(0D);
 
                 target.addEffect(new MobEffectInstance(RelicsMobEffects.PARALYSIS, (int) (paralysis * 20), 0, false, false));
 
                 if (!level.isClientSide()) {
-                    relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("hit_paralysis").addValue(paralysis);
-                    relic.getRelicData(entity, stack).getLevelingData().addExperience("shock", "hit_paralysis", paralysis);
+                    var source = getStatSource(paralysisStacking, stacks);
+
+                    source.addMetric("hit_paralysis", paralysis);
+                    source.addExperience("hit_paralysis", paralysis);
                 }
 
                 relic.addDamagedEntities(stack, uuid);

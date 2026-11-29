@@ -339,6 +339,7 @@ public class ReflectiveOrbEntity extends ThrowableProjectile {
     protected void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
         tag.putFloat("damage", this.getDamage());
         tag.putBoolean("targeted", this.isTargeted());
         tag.putInt("lifetime", this.getLifetime());
@@ -352,6 +353,7 @@ public class ReflectiveOrbEntity extends ThrowableProjectile {
     protected void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
         this.setDamage(tag.getFloat("damage"));
         this.setTargeted(tag.getBoolean("targeted"));
         this.setLifetime(tag.getInt("lifetime"));

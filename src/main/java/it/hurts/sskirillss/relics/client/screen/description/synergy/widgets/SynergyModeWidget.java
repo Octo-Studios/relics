@@ -36,12 +36,11 @@ public class SynergyModeWidget extends AbstractDescriptionWidget {
             return;
 
         var synergyData = relic.getRelicData(player, stack).getAbilitiesData().getSynergyData(screen.getSelectedSynergy());
-        var template = synergyData.getTemplate();
 
-        if (template == null)
+        if (synergyData == null || !synergyData.isUnlocked())
             return;
 
-        var modes = template.getModes();
+        var modes = synergyData.getTemplate().getModes();
         var currentMode = synergyData.getMode();
 
         int step = this.getStep();

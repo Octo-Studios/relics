@@ -41,7 +41,10 @@ import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import top.theillusivec4.curios.api.SlotContext;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class GhostlyMantleItem extends WearableRelicItem {
     public static final String FOG_SUFFOCATION_DAMAGE_TAG = "relics:ghostly_mantle_fog_suffocation_damage";
@@ -376,6 +379,36 @@ public class GhostlyMantleItem extends WearableRelicItem {
         }
 
         this.setLastFogPos(stack, spawned ? last.add(direction.scale(steps * fogRadius)) : current);
+    }
+
+    public static void creditFogExposure(LivingEntity owner, ItemStack stack, List<LivingEntity> targets) {
+        var mantles = RelicStacks.of(owner, RelicsItems.GHOSTLY_MANTLE.get(), "fog");
+        var source = mantles.filter(entry -> entry.stack() == stack).getController();
+
+        if (source == null)
+            return;
+
+        var controller = mantles.getControllerStack();
+        var exposure = controller.getOrDefault(RelicsDataComponents.GHOSTLY_MANTLE_FOG_EXPOSURE, FogExposure.EMPTY);
+        var tick = owner.level().getGameTime();
+        var credited = exposure.ownerId() == owner.getId() && exposure.tick() == tick ? exposure.targetIds() : Set.<Integer>of();
+        var newTargets = targets.stream().map(LivingEntity::getId).filter(id -> !credited.contains(id)).toList();
+
+        if (newTargets.isEmpty())
+            return;
+
+        var targetIds = new HashSet<>(credited);
+        targetIds.addAll(newTargets);
+        controller.set(RelicsDataComponents.GHOSTLY_MANTLE_FOG_EXPOSURE, new FogExposure(owner.getId(), tick, Set.copyOf(targetIds)));
+
+        for (var i = 0; i < newTargets.size(); i++) {
+            source.addMetric("fog_exposure", 1D / 20D);
+            source.addExperience("fog_exposure", 1D / 20D);
+        }
+    }
+
+    public record FogExposure(int ownerId, long tick, Set<Integer> targetIds) {
+        public static final FogExposure EMPTY = new FogExposure(0, 0, Set.of());
     }
 
     private void tickGaze(LivingEntity owner, ItemStack stack) {

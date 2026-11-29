@@ -2,7 +2,6 @@ package it.hurts.sskirillss.relics.client.screen.description.relic.widgets;
 
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate;
-import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
 import it.hurts.sskirillss.relics.client.screen.base.IHoverableWidget;
 import it.hurts.sskirillss.relics.client.screen.description.ability.AbilityDescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
@@ -14,16 +13,13 @@ import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIScissors;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 
-import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.stream.IntStream;
 
 public class AbilityDescriptionContainerWidget extends DescriptionContainerWidget implements IHoverableWidget {
@@ -92,51 +88,10 @@ public class AbilityDescriptionContainerWidget extends DescriptionContainerWidge
         var ability = ((IRelicItem) stack.getItem()).getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(screen.getSelectedAbility());
         var stat = ability.getStatData(ability.getTemplate().getStats().keySet().stream().toList().get(hoveredStat.index()));
         var template = stat.getTemplate();
-        var type = template.getStacking().getType();
-        var key = "relics.description.ability.stat.stacking." + type.name().toLowerCase(Locale.ROOT);
-        var stacking = Component.translatable(key);
-        var shiftDown = Screen.hasShiftDown();
-
-        if (shiftDown)
-            stacking = Component.translatable("relics.description.ability.stat.stacking.detail", stacking, Component.translatable(key + ".description"));
-
-        var lines = new ArrayList<MutableComponent>();
-
-        lines.add(tooltipLabel("relics.description.ability.stat.stacking").append(stacking));
-
-        if (type.ranksCopiesByStat()) {
-            var result = stat.getStacking();
-            var efficiency = result.efficiency(stack);
-
-            if (type == StatStackingType.BEST) {
-                if (efficiency.isPresent())
-                    lines.add(Component.translatable(key + (result.entries().getFirst().stack() == stack ? ".selected" : ".other")));
-            } else {
-                efficiency.ifPresent(value -> lines.add(tooltipLabel("relics.description.ability.stat.efficiency")
-                        .append(BigDecimal.valueOf(value * 100D).stripTrailingZeros().toPlainString() + "%")));
-            }
-
-            if (result.entries().size() > 1)
-                result.total().ifPresent(value -> {
-                    var total = formatValue(template, value);
-
-                    if (!total.equals(formatValue(template, stat.getValue())))
-                        lines.add(tooltipLabel("relics.description.ability.stat.total").append(hoveredStat.format(total)));
-                });
-        }
-
-        if (!shiftDown || (type.ranksCopiesByStat() && type != StatStackingType.BEST)) {
-            lines.add(Component.literal(" "));
-            lines.add(shiftDown
-                    ? Component.translatable("relics.description.ability.stat.efficiency.description").withStyle(ChatFormatting.ITALIC)
-                    : Component.translatable("relics.description.researching.general.extra_info"));
-        }
+        var lines = DescriptionUtils.statTooltip(template.getStacking().getType(), stack, stat.getStacking(), stat.getValue(),
+                value -> hoveredStat.format(formatValue(template, value)), false);
 
         DescriptionUtils.drawActionTooltip(graphics, minecraft.font, lines, mouseX + 2, mouseY);
-    }
-
-    private static MutableComponent tooltipLabel(String key) {
-        return Component.empty().append(Component.translatable(key).withStyle(ChatFormatting.BOLD, ChatFormatting.UNDERLINE)).append(" ");
     }
 
     private static String formatValue(AbilityStatTemplate stat, double value) {

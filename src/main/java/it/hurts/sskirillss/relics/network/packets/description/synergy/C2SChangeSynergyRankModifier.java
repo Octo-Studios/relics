@@ -58,7 +58,10 @@ public class C2SChangeSynergyRankModifier implements CustomPacketPayload, IRelic
 
             var synergyData = relic.getRelicData(player, stack).getAbilitiesData().getSynergyData(this.getSynergy());
 
-            if (synergyData.getTemplate() == null || !synergyData.getTemplate().getRankModifiers().containsValue(this.getRankModifier())) {
+            if (synergyData == null || !synergyData.isUnlocked())
+                return;
+
+            if (!synergyData.getTemplate().getRankModifiers().containsValue(this.getRankModifier())) {
                 this.causeError(player);
 
                 return;

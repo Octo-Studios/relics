@@ -157,7 +157,7 @@ public class BlockMixin {
                                                         return;
 
                                                     var surfacePos = new BlockPos(entryPos.getX(), groundY, entryPos.getZ());
-                                                    var shockwave = new SpringyBootShockwaveBlockEntity(RelicsEntities.SHOCKWAVE_BLOCK.get(), level);
+                                                    var shockwave = new SpringyBootShockwaveBlockEntity(RelicsEntities.SPRINGY_BOOT_SHOCKWAVE.get(), level);
 
                                                     shockwave.setDamage(damage);
                                                     shockwave.setStun(stun);

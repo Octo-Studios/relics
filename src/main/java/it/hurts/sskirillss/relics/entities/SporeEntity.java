@@ -152,7 +152,7 @@ public class SporeEntity extends ThrowableProjectile implements ITargetableEntit
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
-        tag.put("relic_stack", getRelicStack().save(this.registryAccess()));
+        tag.put("relic_stack", getRelicStack().saveOptional(this.registryAccess()));
         tag.putFloat("damage", getDamage());
     }
 

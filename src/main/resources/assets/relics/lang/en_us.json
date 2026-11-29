@@ -108,6 +108,8 @@
   "relics.description.ability.stat.stacking.undefined": "Undefined",
   "relics.description.ability.stat.stacking.undefined.description": "the stacking type for this stat is unspecified. This label does not indicate how copies interact.",
 
+  "relics.description.researching.synergy.info.progress": "Synergy Progress:",
+
   "relics.description.researching.ability.info.progress": "Ability Progress:",
   "relics.description.researching.ability.info.quality": "Ability Quality:",
   "relics.description.researching.ability.info.extra_info": "Ability quality, similar to relic quality, is the arithmetic average of the quality of all the ability's attributes and is measured in points from 1 to 5 in steps of 0.5. It is purely a visual metric and shows how close the ability's initial random characteristics are to the ideal possible values. To increase ability quality, you must reroll its random attributes until you get a better value.",
@@ -592,6 +594,8 @@
   "entity.relics.reflective_orb": "Reflected Damage Orb",
   "entity.relics.shadow_glaive": "Shadow Glaive",
   "entity.relics.shockwave_block": "Shockwave Segment",
+  "entity.relics.falling_star_shockwave": "Shockwave Segment",
+  "entity.relics.springy_boot_shockwave": "Shockwave Segment",
   "entity.relics.leaves_block": "Leaf Projectile",
   "entity.relics.life_essence": "Life Essence",
   "entity.relics.death_essence": "Death Essence",

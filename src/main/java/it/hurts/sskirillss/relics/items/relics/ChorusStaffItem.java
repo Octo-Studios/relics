@@ -49,6 +49,7 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.event.entity.living.LivingFallEvent;
@@ -148,6 +149,11 @@ public class ChorusStaffItem extends RelicItem {
 
     public boolean shouldSafeFall(ItemStack stack) {
         return stack.getOrDefault(RelicsDataComponents.CHORUS_STAFF_SAFE_FALL, false);
+    }
+
+    private static RelicStacks getArmedStaffs(Player player) {
+        return RelicStacks.lookup(player, stack -> stack.getItem() instanceof ChorusStaffItem, "blink").located()
+                .filter(entry -> ((ChorusStaffItem) entry.relic()).shouldSafeFall(entry.stack()));
     }
 
     @Override
@@ -280,8 +286,12 @@ public class ChorusStaffItem extends RelicItem {
                 this.getRelicData(player, stack).getAbilitiesData().getAbilityData("blink").getStatisticData().getMetricData("blinks_amount").addValue(1);
                 this.getRelicData(player, stack).getAbilitiesData().getAbilityData("blink").getStatisticData().getMetricData("distance_traveled").addValue(from.distanceTo(to));
 
-                if (this.getRelicData(player, stack).getAbilitiesData().getAbilityData("blink").getRankModifierData("safe_fall").isEnabled())
+                if (this.getRelicData(player, stack).getAbilitiesData().getAbilityData("blink").getRankModifierData("safe_fall").isEnabled()) {
+                    for (var entry : getArmedStaffs(player))
+                        ((ChorusStaffItem) entry.relic()).setSafeFall(entry.stack(), false);
+
                     this.setSafeFall(stack, true);
+                }
 
                 if (this.getRelicData(player, stack).getAbilitiesData().getAbilityData("blink").getRankModifierData("flicker").isEnabled()) {
                     for (var mob : level.getEntitiesOfClass(Mob.class, player.getBoundingBox().inflate(32))) {
@@ -367,24 +377,25 @@ public class ChorusStaffItem extends RelicItem {
 
     @EventBusSubscriber
     public static class CommonEvents {
-        @SubscribeEvent
+        @SubscribeEvent(priority = EventPriority.LOWEST, receiveCanceled = true)
         public static void onLivingFall(LivingFallEvent event) {
             if (!(event.getEntity() instanceof Player player))
                 return;
 
-            for (var entry : RelicStacks.lookup(player, candidate -> candidate.getItem() instanceof ChorusStaffItem, "blink").located().withRank("safe_fall")) {
-                var stack = entry.stack();
-                var relic = (ChorusStaffItem) entry.relic();
+            var staffs = getArmedStaffs(player);
+            var source = staffs.withRank("safe_fall").getController();
 
-                if (!relic.shouldSafeFall(stack))
-                    continue;
+            for (var entry : staffs)
+                ((ChorusStaffItem) entry.relic()).setSafeFall(entry.stack(), false);
 
-                relic.setSafeFall(stack, false);
+            if (source == null || event.isCanceled() || event.getDistance() <= 0F || event.getDamageMultiplier() <= 0F)
+                return;
 
-                entry.addExperience("blink", 1);
-                entry.addMetric("safe_falls", 1);
+            event.setDamageMultiplier(0F);
 
-                event.setDamageMultiplier(0F);
+            if (!player.level().isClientSide()) {
+                source.addExperience("safe_fall", 1);
+                source.addMetric("safe_falls", 1);
             }
         }
     }

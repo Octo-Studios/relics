@@ -5,6 +5,7 @@ import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatComponent;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
 import it.hurts.sskirillss.relics.utils.MathUtils;
+import it.hurts.sskirillss.relics.utils.RelicStacks;
 import net.minecraft.util.Mth;
 
 import java.util.List;
@@ -201,7 +202,7 @@ public class AbilityStatData {
         return template != null && isInActiveContainer() && template.getStacking().isAvailable(abilityData);
     }
 
-    public StatStacking getStacking() {
+    public StatStacking<RelicStacks.Entry> getStacking() {
         return StatStacking.of(this);
     }
 
