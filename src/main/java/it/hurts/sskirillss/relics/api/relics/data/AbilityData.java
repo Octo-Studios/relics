@@ -146,8 +146,9 @@ public class AbilityData {
             return "";
 
         var mode = getComponent().getMode();
+        var modes = template.getModes();
 
-        return mode.isEmpty() ? template.getModes().getFirst() : mode;
+        return mode.isEmpty() && !modes.isEmpty() ? modes.getFirst() : mode;
     }
 
     public void setMode(String mode) {

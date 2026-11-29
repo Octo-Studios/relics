@@ -9,7 +9,6 @@ import lombok.NoArgsConstructor;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Data
 @NoArgsConstructor
@@ -27,11 +26,18 @@ public class AbilityConfigData {
     public AbilityTemplate toData(IRelicItem relic, String ability) {
         var template = relic.getDefaultAbilityTemplate(ability);
 
-        return template.toBuilder()
+        var builder = template.toBuilder()
                 .levelWeight(levelWeight)
                 .requiredLevel(requiredLevel)
-                .levelContribution(levelContribution)
-                .stats(template.getStats().entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> stats.get(entry.getKey()).toData(relic, ability, entry.getKey()), (o1, o2) -> o1, LinkedHashMap::new)))
-                .build();
+                .levelContribution(levelContribution);
+
+        for (var id : template.getStats().keySet()) {
+            var stat = stats.get(id);
+
+            if (stat != null)
+                builder.stat(stat.toData(relic, ability, id));
+        }
+
+        return builder.build();
     }
 }
