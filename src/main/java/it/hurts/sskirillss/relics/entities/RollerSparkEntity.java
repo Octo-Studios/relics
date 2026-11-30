@@ -134,6 +134,7 @@ public class RollerSparkEntity extends ThrowableProjectile {
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
         tag.putFloat("damage", this.getDamage());
         tag.putFloat("ignite", this.getIgnite());
         tag.putBoolean("flawless", this.isFlawless());
@@ -143,6 +144,7 @@ public class RollerSparkEntity extends ThrowableProjectile {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
         this.setDamage(tag.getFloat("damage"));
         this.setIgnite(tag.getFloat("ignite"));
         this.setFlawless(tag.getBoolean("flawless"));

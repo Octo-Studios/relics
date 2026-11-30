@@ -58,6 +58,9 @@ public class C2SChangeSynergyMode implements CustomPacketPayload, IRelicValidato
 
             var synergyData = relic.getRelicData(player, stack).getAbilitiesData().getSynergyData(this.getSynergy());
 
+            if (synergyData == null || !synergyData.isUnlocked())
+                return;
+
             var event = new SynergyModeSwitchEvent(player, stack, this.getSynergy(), synergyData.getMode(), this.getMode());
 
             NeoForge.EVENT_BUS.post(event);

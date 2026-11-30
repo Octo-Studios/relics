@@ -1,6 +1,10 @@
 {
-  "parent": "minecraft:item/generated",
+  "parent": "item/generated",
   "textures": {
     "layer0": "relics:item/astral_satchel"
-  }
+  },
+  "overrides": [
+    { "predicate": { "relics:flawless": 0 }, "model": "relics:item/astral_satchel_non_flawless" },
+    { "predicate": { "relics:flawless": 1 }, "model": "relics:item/astral_satchel_flawless" }
+  ]
 }

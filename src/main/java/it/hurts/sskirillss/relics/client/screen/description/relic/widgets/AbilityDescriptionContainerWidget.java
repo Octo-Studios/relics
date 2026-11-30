@@ -1,6 +1,8 @@
 package it.hurts.sskirillss.relics.client.screen.description.relic.widgets;
 
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate;
+import it.hurts.sskirillss.relics.client.screen.base.IHoverableWidget;
 import it.hurts.sskirillss.relics.client.screen.description.ability.AbilityDescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.RankModifierToggleWidget;
@@ -20,10 +22,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 
-public class AbilityDescriptionContainerWidget extends DescriptionContainerWidget {
+public class AbilityDescriptionContainerWidget extends DescriptionContainerWidget implements IHoverableWidget {
     private static final int VERTICAL_PADDING = 1;
     private static final String RANK_MODIFIER_CONDITION_INDENT = "    ";
     private static final Style DISABLED_STYLE = Style.EMPTY.withStrikethrough(true);
+
+    private TextJustificator.StatBox hoveredStat;
 
     public AbilityDescriptionContainerWidget(DescriptionScreen screen) {
         super(screen);
@@ -34,6 +38,8 @@ public class AbilityDescriptionContainerWidget extends DescriptionContainerWidge
         var player = this.minecraft.player;
         var screen = ((AbilityDescriptionScreen) this.getScreen());
         var stack = screen.getStack();
+
+        hoveredStat = null;
 
         if (stack == null || !(stack.getItem() instanceof IRelicItem) || player == null)
             return;
@@ -65,11 +71,32 @@ public class AbilityDescriptionContainerWidget extends DescriptionContainerWidge
             poseStack.translate(0, -shiftY, 0);
         }
 
-        TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (this.getX() + 7) * 2, (this.getY() * 2), 320, this.minecraft.font, layout);
+        hoveredStat = TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (getX() + 7) * 2, getY() * 2, 320, minecraft.font, layout, mouseX * 2, mouseY * 2 + shiftY);
 
         poseStack.popPose();
 
         GUIScissors.end();
+    }
+
+    @Override
+    public void onHovered(GuiGraphics graphics, int mouseX, int mouseY) {
+        if (hoveredStat == null)
+            return;
+
+        var screen = (AbilityDescriptionScreen) getScreen();
+        var stack = screen.getStack();
+        var ability = ((IRelicItem) stack.getItem()).getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(screen.getSelectedAbility());
+        var stat = ability.getStatData(ability.getTemplate().getStats().keySet().stream().toList().get(hoveredStat.index()));
+        var template = stat.getTemplate();
+        var lines = DescriptionUtils.statTooltip(stat, value -> hoveredStat.format(formatValue(template, value)));
+
+        DescriptionUtils.drawActionTooltip(graphics, minecraft.font, lines, mouseX + 2, mouseY);
+    }
+
+    private static String formatValue(AbilityStatTemplate stat, double value) {
+        var text = stat.getFormatValue().apply(value).toString();
+
+        return text.endsWith(".0") ? text.substring(0, text.length() - 2) : text;
     }
 
     public record DescriptionData(List<TextJustificator.LineEntry> rawLines, List<MutableComponent> dynamicComponents) {
@@ -90,22 +117,13 @@ public class AbilityDescriptionContainerWidget extends DescriptionContainerWidge
         if (template == null)
             return new DescriptionData(List.of(), List.of());
 
-        var level = abilityData.getLevel();
-
-        var wantsUpgrade = screen.getUpgradeButton() != null && screen.getUpgradeButton().isHovered() && abilityData.mayUpgrade();
         var wantsReroll = screen.getRerollButton() != null && screen.getRerollButton().isHovered() && abilityData.mayReroll();
-        var wantsReset = screen.getResetButton() != null && screen.getResetButton().isHovered() && abilityData.mayReset();
 
         var dynamicComponents = template.getStats().values().stream().map(stat -> {
-            var rawValue = abilityData.getStatData(stat.getId()).getValueForLevel(wantsUpgrade ? level + 1 : wantsReset ? 0 : level);
-            var txt = stat.getFormatValue().apply(rawValue).toString();
-
-            if (txt.endsWith(".0"))
-                txt = txt.substring(0, txt.length() - 2);
-
-            var result = Component.literal(txt)
+            var rawValue = abilityData.getStatData(stat.getId()).getValue();
+            var result = Component.literal(formatValue(stat, rawValue))
                     .withStyle(ChatFormatting.BOLD)
-                    .withColor(wantsUpgrade ? DescriptionUtils.POSITIVE_COLOR(true) : wantsReroll ? DescriptionUtils.NEUTRAL_COLOR(true) : wantsReset ? DescriptionUtils.NEGATIVE_COLOR(true) : DescriptionUtils.TEXT_COLOR);
+                    .withColor(wantsReroll ? DescriptionUtils.NEUTRAL_COLOR(true) : DescriptionUtils.TEXT_COLOR);
 
             if (wantsReroll)
                 result = result.withStyle(ChatFormatting.OBFUSCATED);

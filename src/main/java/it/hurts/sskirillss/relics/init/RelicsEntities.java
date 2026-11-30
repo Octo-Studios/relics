@@ -56,6 +56,18 @@ public class RelicsEntities {
                     .build("shockwave_block")
     );
 
+    public static final DeferredHolder<EntityType<?>, EntityType<FallingStarShockwaveBlockEntity>> FALLING_STAR_SHOCKWAVE = ENTITIES.register("falling_star_shockwave", () ->
+            EntityType.Builder.<FallingStarShockwaveBlockEntity>of(FallingStarShockwaveBlockEntity::new, MobCategory.MISC)
+                    .sized(1F, 1F)
+                    .build("falling_star_shockwave")
+    );
+
+    public static final DeferredHolder<EntityType<?>, EntityType<SpringyBootShockwaveBlockEntity>> SPRINGY_BOOT_SHOCKWAVE = ENTITIES.register("springy_boot_shockwave", () ->
+            EntityType.Builder.<SpringyBootShockwaveBlockEntity>of(SpringyBootShockwaveBlockEntity::new, MobCategory.MISC)
+                    .sized(1F, 1F)
+                    .build("springy_boot_shockwave")
+    );
+
     public static final DeferredHolder<EntityType<?>, EntityType<LeavesBlockEntity>> LEAVES_BLOCK = ENTITIES.register("leaves_block", () ->
             EntityType.Builder.<LeavesBlockEntity>of(LeavesBlockEntity::new, MobCategory.MISC)
                     .sized(0.75F, 0.75F)

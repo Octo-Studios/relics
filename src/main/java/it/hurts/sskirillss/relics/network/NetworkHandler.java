@@ -19,24 +19,24 @@ import it.hurts.sskirillss.relics.network.packets.description.synergy.C2SChangeS
 import it.hurts.sskirillss.relics.network.packets.description.synergy.C2SChangeSynergyRankModifier;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SMergeAstralSatchelItems;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SPushAstralSatchelItem;
-import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SQuickStoreAstralSatchelDrop;
-import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SQuickStoreAstralSatchelSlot;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstralSatchelAim;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelMotion;
+import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CCloseAstralSatchel;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstralSatchelActive;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSyncAstralSatchelCamera;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SWithdrawAstralSatchelItem;
 import it.hurts.sskirillss.relics.network.packets.item.cut_glass_boot.C2SCycleFluid;
-import it.hurts.sskirillss.relics.network.packets.item.jellyfish_necklace.C2SChainedElectricityPacket;
 import it.hurts.sskirillss.relics.network.packets.item.rider_flute.C2SCycleRiderFluteSlot;
 import it.hurts.sskirillss.relics.network.packets.item.kinetic_belt.C2SSetActive;
 import it.hurts.sskirillss.relics.network.packets.item.ring_of_the_seven_deadly_sins.C2SHurtPlayer;
 import it.hurts.sskirillss.relics.network.packets.item.roller_skate.C2SCreateSpark;
 import it.hurts.sskirillss.relics.network.packets.item.shield_of_retaliation.C2SShieldOfRetaliationRelease;
 import it.hurts.sskirillss.relics.network.packets.item.springy_boot.S2CBounceFromSurface;
-import it.hurts.sskirillss.relics.network.packets.leveling.FixLevelingPoints;
-import it.hurts.sskirillss.relics.network.packets.leveling.PacketAbilityTweak;
-import it.hurts.sskirillss.relics.network.packets.leveling.PacketRelicTweak;
+import it.hurts.sskirillss.relics.network.packets.leveling.C2SDismantleRelic;
+import it.hurts.sskirillss.relics.network.packets.leveling.C2SRerollAbility;
+import it.hurts.sskirillss.relics.network.packets.leveling.C2SRankupRelic;
+import it.hurts.sskirillss.relics.network.packets.leveling.S2CSyncRankPoints;
+import it.hurts.sskirillss.relics.network.packets.leveling.S2CDismantleResult;
 import it.hurts.sskirillss.relics.network.packets.research.PacketManageLink;
 import it.hurts.sskirillss.relics.network.packets.research.PacketResearchHint;
 import it.hurts.sskirillss.relics.network.packets.research.S2CSyncPlayerResearch;
@@ -65,15 +65,17 @@ public class NetworkHandler {
         registrar.playToClient(S2CSetEntityMotion.TYPE, S2CSetEntityMotion.STREAM_CODEC, S2CSetEntityMotion::handle);
         registrar.playToClient(S2CSpawnParticle.TYPE, S2CSpawnParticle.STREAM_CODEC, S2CSpawnParticle::handle);
         registrar.playToClient(PacketItemActivation.TYPE, PacketItemActivation.STREAM_CODEC, PacketItemActivation::handle);
-        registrar.playToServer(PacketAbilityTweak.TYPE, PacketAbilityTweak.STREAM_CODEC, PacketAbilityTweak::handle);
+        registrar.playToServer(C2SRerollAbility.TYPE, C2SRerollAbility.STREAM_CODEC, C2SRerollAbility::handle);
         registrar.playToClient(PacketSyncEntityEffects.TYPE, PacketSyncEntityEffects.STREAM_CODEC, PacketSyncEntityEffects::handle);
         registrar.playToClient(CapabilitySyncPacket.TYPE, CapabilitySyncPacket.STREAM_CODEC, CapabilitySyncPacket::handle);
         registrar.playToClient(S2CSyncEntityTargetPacket.TYPE, S2CSyncEntityTargetPacket.STREAM_CODEC, S2CSyncEntityTargetPacket::handle);
         registrar.playToServer(C2SPacketAbilityUnlock.TYPE, C2SPacketAbilityUnlock.STREAM_CODEC, C2SPacketAbilityUnlock::handle);
         registrar.playToServer(PacketManageLink.TYPE, PacketManageLink.STREAM_CODEC, PacketManageLink::handle);
         registrar.playToServer(PacketResearchHint.TYPE, PacketResearchHint.STREAM_CODEC, PacketResearchHint::handle);
-        registrar.playToServer(FixLevelingPoints.TYPE, FixLevelingPoints.STREAM_CODEC, FixLevelingPoints::handle);
-        registrar.playToServer(PacketRelicTweak.TYPE, PacketRelicTweak.STREAM_CODEC, PacketRelicTweak::handle);
+        registrar.playToServer(C2SRankupRelic.TYPE, C2SRankupRelic.STREAM_CODEC, C2SRankupRelic::handle);
+        registrar.playToServer(C2SDismantleRelic.TYPE, C2SDismantleRelic.STREAM_CODEC, C2SDismantleRelic::handle);
+        registrar.playToClient(S2CDismantleResult.TYPE, S2CDismantleResult.STREAM_CODEC, S2CDismantleResult::handle);
+        registrar.playToClient(S2CSyncRankPoints.TYPE, S2CSyncRankPoints.STREAM_CODEC, S2CSyncRankPoints::handle);
         registrar.playToServer(C2SChangeAbilityMode.TYPE, C2SChangeAbilityMode.STREAM_CODEC, C2SChangeAbilityMode::handle);
         registrar.playToServer(C2SChangeSynergyMode.TYPE, C2SChangeSynergyMode.STREAM_CODEC, C2SChangeSynergyMode::handle);
         registrar.playToServer(C2SChangeAbilityRankModifier.TYPE, C2SChangeAbilityRankModifier.STREAM_CODEC, C2SChangeAbilityRankModifier::handle);
@@ -104,9 +106,6 @@ public class NetworkHandler {
         // === RING OF THE SEVEN DEADLY SINS ===
         registrar.playToServer(C2SHurtPlayer.TYPE, C2SHurtPlayer.STREAM_CODEC, C2SHurtPlayer::handle);
 
-        // === JELLYFISH NECKLACE ===
-        registrar.playToServer(C2SChainedElectricityPacket.TYPE, C2SChainedElectricityPacket.STREAM_CODEC, C2SChainedElectricityPacket::handle);
-
         // === SHIELD OF RETALIATION ===
         registrar.playToServer(C2SShieldOfRetaliationRelease.TYPE, C2SShieldOfRetaliationRelease.STREAM_CODEC, C2SShieldOfRetaliationRelease::handle);
 
@@ -117,8 +116,7 @@ public class NetworkHandler {
         registrar.playToServer(C2SPushAstralSatchelItem.TYPE, C2SPushAstralSatchelItem.STREAM_CODEC, C2SPushAstralSatchelItem::handle);
         registrar.playToServer(C2SMergeAstralSatchelItems.TYPE, C2SMergeAstralSatchelItems.STREAM_CODEC, C2SMergeAstralSatchelItems::handle);
         registrar.playToServer(C2SSetAstralSatchelAim.TYPE, C2SSetAstralSatchelAim.STREAM_CODEC, C2SSetAstralSatchelAim::handle);
-        registrar.playToServer(C2SQuickStoreAstralSatchelSlot.TYPE, C2SQuickStoreAstralSatchelSlot.STREAM_CODEC, C2SQuickStoreAstralSatchelSlot::handle);
-        registrar.playToServer(C2SQuickStoreAstralSatchelDrop.TYPE, C2SQuickStoreAstralSatchelDrop.STREAM_CODEC, C2SQuickStoreAstralSatchelDrop::handle);
+        registrar.playToClient(S2CCloseAstralSatchel.TYPE, S2CCloseAstralSatchel.STREAM_CODEC, S2CCloseAstralSatchel::handle);
         registrar.playToClient(S2CAstralSatchelMotion.TYPE, S2CAstralSatchelMotion.STREAM_CODEC, S2CAstralSatchelMotion::handle);
 
         registrar.playToClient(ChromaticAberrationPacket.TYPE, ChromaticAberrationPacket.STREAM_CODEC, ChromaticAberrationPacket::handle);

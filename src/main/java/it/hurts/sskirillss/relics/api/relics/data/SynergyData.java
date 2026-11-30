@@ -2,18 +2,19 @@ package it.hurts.sskirillss.relics.api.relics.data;
 
 import it.hurts.sskirillss.relics.api.relic_containers.RelicContainer;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
-import it.hurts.sskirillss.relics.api.relics.LockComponent;
-import it.hurts.sskirillss.relics.api.relics.abilities.AbilityComponent;
 import it.hurts.sskirillss.relics.api.relics.synergies.SynergyComponent;
 import it.hurts.sskirillss.relics.api.relics.synergies.SynergyTemplate;
 import it.hurts.sskirillss.relics.api.relics.synergies.conditions.AbilityConditionTemplate;
 import it.hurts.sskirillss.relics.api.relics.synergies.conditions.RelicConditionTemplate;
-import it.hurts.sskirillss.relics.init.RelicsRegistries;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
+import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
+import java.util.function.Predicate;
 
 public class SynergyData {
     private final AbilitiesData abilitiesData;
@@ -45,67 +46,121 @@ public class SynergyData {
     }
 
     public double getProgress() {
-        var template = getTemplate();
+        var kit = this.getPairing().kit(this.abilitiesData.getRelicData().getStack());
 
-        if (template == null)
-            return 0D;
+        return kit == null ? 0D : kit.progress();
+    }
 
-        var conditions = template.getRelicConditions();
+    public Pairing getPairing() {
+        return this.getPairing(stack -> true);
+    }
 
-        if (conditions.isEmpty())
-            return 0D;
+    public Pairing getPairing(Predicate<ItemStack> activeSource) {
+        return this.getPairing(activeSource, null);
+    }
 
-        var entity = this.getAbilitiesData().getRelicData().getEntity();
+    private Pairing getPairing(Predicate<ItemStack> activeSource, @Nullable ItemStack sourceToEnable) {
+        var template = this.getTemplate();
+        var data = this.abilitiesData.getRelicData();
+        var entity = data.getEntity();
 
-        if (entity == null)
-            return 0D;
+        if (template == null || entity == null)
+            return new Pairing(List.of());
 
-        var totalAbilities = conditions.stream()
-                .mapToInt(condition -> condition.getAbilityConditions().size())
-                .sum();
+        var source = (IRelicItem) data.getStack().getItem();
+        var requirements = new LinkedHashMap<IRelicItem, List<RelicConditionTemplate>>();
 
-        if (totalAbilities == 0)
-            return 0D;
+        requirements.put(source, new ArrayList<>());
 
-        double progressSum = 0D;
+        for (var condition : template.getRelicConditions())
+            requirements.computeIfAbsent(condition.getRelic().get(), item -> new ArrayList<>()).add(condition);
 
-        for (var condition : conditions) {
-            var abilityConditions = condition.getAbilityConditions();
+        if (requirements.containsKey(null))
+            return new Pairing(List.of());
 
-            if (abilityConditions.isEmpty())
-                continue;
+        var groups = new ArrayList<List<Candidate>>();
+        var totalAbilities = 0;
 
-            var relic = condition.getRelic().get();
+        for (var entry : requirements.entrySet()) {
+            var relic = entry.getKey();
+            var conditions = entry.getValue();
+            var abilityConditions = conditions.stream().flatMap(condition -> condition.getAbilityConditions().stream()).toList();
+            var containers = conditions.isEmpty() ? data.getActiveContainers()
+                    : conditions.stream().flatMap(condition -> condition.getRelicContainers().stream()).distinct().toList();
+            var located = RelicContainer.locate(entity, containers, stack -> stack.is(relic.getItem())).stream()
+                    .filter(location -> conditions.stream().noneMatch(condition -> Collections.disjoint(location.containers(), condition.getRelicContainers())))
+                    .toList();
+            var candidates = new ArrayList<Candidate>();
 
-            if (relic == null)
-                continue;
+            totalAbilities += abilityConditions.size();
 
-            var relicStacks = this.findRelicStacks(relic, condition.getRelicContainers());
+            for (var location : located) {
+                var stack = location.stack();
+                var candidate = relic.getRelicData(entity, stack);
 
-            if (relicStacks.isEmpty())
-                continue;
+                if (conditions.stream().anyMatch(condition -> !this.meetsConditions(candidate, condition)))
+                    continue;
 
-            double bestProgress = 0D;
+                var abilities = candidate.getAbilitiesData();
 
-            for (var stack : relicStacks) {
-                var relicData = relic.getRelicData(entity, stack);
-                var conditionAbilitiesData = relicData.getAbilitiesData();
-                double stackProgress = 0D;
+                if (abilityConditions.stream().anyMatch(condition -> {
+                    var ability = abilities.getAbilityData(condition.getId());
 
-                for (var abilityCondition : abilityConditions) {
-                    var abilityData = conditionAbilitiesData.getAbilityData(abilityCondition.getId());
+                    return !ability.isAvailable() || ability.getMode().equals("disabled");
+                }))
+                    continue;
 
-                    stackProgress += this.calculateAbilityProgress(abilityData, abilityCondition);
+                if (relic == source) {
+                    var synergy = abilities.getSynergyData(this.getId());
+
+                    if (synergy == null || (stack != sourceToEnable && (!synergy.isEnabled() || synergy.getMode().equals("disabled")))
+                            || !activeSource.test(stack))
+                        continue;
                 }
 
-                if (stackProgress > bestProgress)
-                    bestProgress = stackProgress;
+                var progress = abilityConditions.stream().mapToDouble(condition ->
+                        this.calculateAbilityProgress(abilities.getAbilityData(condition.getId()), condition)).sum();
+
+                candidates.add(new Candidate(candidate, progress));
             }
 
-            progressSum += bestProgress;
+            candidates.sort(Comparator.comparingDouble(Candidate::progress).reversed());
+
+            groups.add(candidates);
         }
 
-        return Math.clamp(progressSum / totalAbilities, 0D, 1D);
+        var sources = groups.getFirst();
+        var kitCount = groups.stream().mapToInt(List::size).min().orElseThrow();
+        var kits = new ArrayList<Kit>();
+
+        for (var i = 0; i < kitCount; i++) {
+            var progress = 0D;
+
+            for (var group : groups)
+                progress += group.get(i).progress();
+
+            var synergy = sources.get(i).relic().getAbilitiesData().getSynergyData(this.getId());
+
+            kits.add(new Kit(synergy, totalAbilities == 0 ? 0D : Math.clamp(progress / totalAbilities, 0D, 1D)));
+        }
+
+        return new Pairing(kits);
+    }
+
+    private record Candidate(RelicData relic, double progress) {
+    }
+
+    public record Kit(SynergyData synergy, double progress) {
+        public ItemStack stack() {
+            return synergy.getAbilitiesData().getRelicData().getStack();
+        }
+    }
+
+    public record Pairing(List<Kit> kits) {
+        @Nullable
+        public Kit kit(ItemStack stack) {
+            return kits.stream().filter(kit -> kit.stack() == stack).findFirst().orElse(null);
+        }
     }
 
     public boolean canBeUpgraded() {
@@ -171,46 +226,23 @@ public class SynergyData {
         return true;
     }
 
+    @Nullable
+    public Kit getUnlockingKit() {
+        var stack = this.abilitiesData.getRelicData().getStack();
+
+        return this.getPairing(candidate -> true, stack).kit(stack);
+    }
+
     public boolean isUnlocked() {
-        var template = getTemplate();
+        var template = this.getTemplate();
 
         if (template == null)
             return false;
 
-        var conditions = template.getRelicConditions();
-
-        if (conditions.isEmpty())
-            return true;
-
-        return conditions.stream().allMatch(this::isRelicConditionSatisfied);
+        return template.getRelicConditions().isEmpty() || this.getUnlockingKit() != null;
     }
 
-    private boolean isRelicConditionSatisfied(RelicConditionTemplate condition) {
-        var entity = this.getAbilitiesData().getRelicData().getEntity();
-        var relic = condition.getRelic().get();
-
-        if (relic == null)
-            return false;
-
-        var relicStacks = this.findRelicStacks(relic, condition.getRelicContainers());
-
-        if (relicStacks.isEmpty())
-            return false;
-
-        for (var stack : relicStacks) {
-            var relicData = relic.getRelicData(entity, stack);
-
-            if (!this.isRelicDataSatisfied(relicData, condition))
-                continue;
-
-            if (this.areAbilityConditionsSatisfied(relicData, condition.getAbilityConditions()))
-                return true;
-        }
-
-        return false;
-    }
-
-    private boolean isRelicDataSatisfied(RelicData relicData, RelicConditionTemplate condition) {
+    private boolean meetsConditions(RelicData relicData, RelicConditionTemplate condition) {
         var levelingData = relicData.getLevelingData();
 
         if (levelingData.getLevel() < condition.getLevel())
@@ -219,10 +251,11 @@ public class SynergyData {
         if (levelingData.getRank() < condition.getRank())
             return false;
 
-        if (relicData.calculateQuality() < condition.getQuality())
+        if (condition.getQuality() > 0 && relicData.calculateQuality() < condition.getQuality())
             return false;
 
-        return relicData.calculateProgress() >= condition.getProgress();
+        return (condition.getProgress() <= 0D || relicData.calculateProgress() >= condition.getProgress())
+                && areAbilityConditionsSatisfied(relicData, condition.getAbilityConditions());
     }
 
     private boolean areAbilityConditionsSatisfied(RelicData relicData, List<AbilityConditionTemplate> conditions) {
@@ -234,10 +267,10 @@ public class SynergyData {
             if (abilityData == null || !abilityData.isUnlocked())
                 return false;
 
-            if (abilityData.getLevel() < abilityCondition.getLevel())
+            if (abilityCondition.getProgress() > 0D && abilityData.getOverallProgress() < abilityCondition.getProgress())
                 return false;
 
-            if (abilityData.calculateQuality() < abilityCondition.getQuality())
+            if (abilityCondition.getQuality() > 0 && abilityData.calculateQuality() < abilityCondition.getQuality())
                 return false;
         }
 
@@ -245,30 +278,13 @@ public class SynergyData {
     }
 
     private double calculateAbilityProgress(AbilityData abilityData, AbilityConditionTemplate condition) {
-        if (abilityData == null)
-            return 0D;
+        var minimum = condition.getProgress();
+        var progress = abilityData.getOverallProgress();
 
-        var template = abilityData.getTemplate();
+        if (minimum >= 1D)
+            return progress >= minimum ? 1D : 0D;
 
-        if (template == null)
-            return 0D;
-
-        var maxLevel = template.getInitialMaxLevel();
-        var minLevel = condition.getLevel();
-
-        if (maxLevel <= minLevel)
-            return abilityData.getLevel() >= minLevel ? 1D : 0D;
-
-        var currentLevel = abilityData.getLevel();
-        var progress = (currentLevel - minLevel) / (double) (maxLevel - minLevel);
-
-        return Math.clamp(progress, 0D, 1D);
+        return Math.clamp((progress - minimum) / (1D - minimum), 0D, 1D);
     }
 
-    private List<ItemStack> findRelicStacks(IRelicItem relic, List<RelicContainer> containers) {
-        return containers.stream()
-                .flatMap(container -> container.gatherRelics().apply(this.getAbilitiesData().getRelicData().getEntity()).stream())
-                .filter(stack -> stack.getItem() == relic)
-                .toList();
-    }
 }

@@ -6,8 +6,6 @@ import it.hurts.sskirillss.relics.utils.MathUtils;
 import it.hurts.sskirillss.relics.utils.ParticleUtils;
 import it.hurts.sskirillss.relics.utils.TargetingUtils;
 import lombok.AllArgsConstructor;
-import lombok.Getter;
-import lombok.Setter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -40,9 +38,15 @@ public class ConstellationStarEntity extends ThrowableProjectile {
     private static final EntityDataAccessor<Boolean> STUCK = SynchedEntityData.defineId(ConstellationStarEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Boolean> FLAWLESS = SynchedEntityData.defineId(ConstellationStarEntity.class, EntityDataSerializers.BOOLEAN);
 
-    @Getter
-    @Setter
-    private ItemStack stack = ItemStack.EMPTY;
+    private static final EntityDataAccessor<ItemStack> STACK = SynchedEntityData.defineId(ConstellationStarEntity.class, EntityDataSerializers.ITEM_STACK);
+
+    public ItemStack getStack() {
+        return this.getEntityData().get(STACK);
+    }
+
+    public void setStack(ItemStack stack) {
+        this.getEntityData().set(STACK, stack);
+    }
 
     public void setLifetime(int lifetime) {
         this.getEntityData().set(LIFETIME, lifetime);
@@ -266,9 +270,10 @@ public class ConstellationStarEntity extends ThrowableProjectile {
 
                 var crossed = false;
                 var owner = this.getOwner();
+                var stack = this.getStack();
 
                 for (var entity : level.getEntitiesOfClass(LivingEntity.class, segmentBox,
-                        entity -> owner instanceof LivingEntity livingOwner && entity != livingOwner && TargetingUtils.canHarm(livingOwner, entity, this.getStack(), "constellation"))) {
+                        entity -> owner instanceof LivingEntity livingOwner && entity != livingOwner && TargetingUtils.canHarm(livingOwner, entity, stack, "constellation"))) {
                     if (entity.getBoundingBox().clip(a, b).isPresent()) {
                         crossed = true;
 
@@ -392,6 +397,8 @@ public class ConstellationStarEntity extends ThrowableProjectile {
 
                 TargetingUtils.addHarmfulEffect(target, new MobEffectInstance(RelicsMobEffects.STUN, (int) (stun * 20), 0), this.getOwner(), this.getStack(), "constellation");
 
+                var stack = this.getStack();
+
                 if (stack.getItem() instanceof MidnightMantleItem relic && this.getOwner() instanceof LivingEntity owner) {
                     relic.getRelicData(owner, stack).getAbilitiesData().getAbilityData("constellation").getStatisticData().getMetricData("star_damage").addValue(damage);
 
@@ -470,12 +477,14 @@ public class ConstellationStarEntity extends ThrowableProjectile {
         builder.define(CONSTELLATION_RADIUS, 0F);
         builder.define(EXPLOSION_RADIUS, 0F);
         builder.define(DAMAGE, 0F);
+        builder.define(STACK, ItemStack.EMPTY);
     }
 
     @Override
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
         tag.putInt("lifetime", this.getLifetime());
         tag.putBoolean("stuck", this.isStuck());
         tag.putBoolean("flawless", this.isFlawless());
@@ -490,6 +499,7 @@ public class ConstellationStarEntity extends ThrowableProjectile {
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
         this.setLifetime(tag.getInt("lifetime"));
         this.setStuck(tag.getBoolean("stuck"));
         this.setFlawless(tag.getBoolean("flawless"));

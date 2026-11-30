@@ -180,13 +180,13 @@ public class SynergyCardWidget extends AbstractDescriptionWidget implements IHov
             poseStack.popPose();
         }
 
-        var progress = synergyData.getProgress();
+        var kit = canUse ? synergyData.getUnlockingKit() : null;
 
-        if (canUse)
-            drawProgressBar(guiGraphics, (-this.width / 2F) + 2, (-this.height / 2F) + 3F, (float) progress);
+        if (kit != null)
+            drawProgressBar(guiGraphics, (-this.width / 2F) + 2, (-this.height / 2F) + 3F, (float) kit.progress());
 
         if (canBeUpgraded) {
-            var title = Component.literal(canUse ? ((int) (progress * 100)) + "%" : "?").withStyle(ChatFormatting.BOLD);
+            var title = Component.literal(kit != null ? (int) (kit.progress() * 100) + "%" : "?").withStyle(ChatFormatting.BOLD);
 
             var textScale = 0.5F;
 
@@ -201,8 +201,6 @@ public class SynergyCardWidget extends AbstractDescriptionWidget implements IHov
     }
 
     public static void drawProgressBar(GuiGraphics gui, float x, float y, float progress) {
-        progress = 1F;
-
         var atlasWidth = 38;
         var atlasHeight = 51;
 

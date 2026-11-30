@@ -12,6 +12,7 @@ import it.hurts.sskirillss.relics.api.relics.abilities.AbilityTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.ExperienceSourceTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.ExperienceSourcesTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate;
+import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
 import it.hurts.sskirillss.relics.api.relics.abilities.targeting.AbilityTargetingTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.targeting.SelectorType;
 import it.hurts.sskirillss.relics.dev.chromatic_aberration.ChromaticAberration;
@@ -20,6 +21,7 @@ import it.hurts.sskirillss.relics.dev.shake.Shake;
 import it.hurts.sskirillss.relics.dev.shake.ShakeManager;
 import it.hurts.sskirillss.relics.init.RelicsDataComponents;
 import it.hurts.sskirillss.relics.init.RelicsMobEffects;
+import it.hurts.sskirillss.relics.init.RelicsRelicContainers;
 import it.hurts.sskirillss.relics.init.RelicsScalingModels;
 import it.hurts.sskirillss.relics.init.RelicsSounds;
 import it.hurts.sskirillss.relics.items.relics.base.RelicItem;
@@ -32,6 +34,7 @@ import it.hurts.sskirillss.relics.network.packets.S2CSetEntityMotion;
 import it.hurts.sskirillss.relics.network.packets.item.shield_of_retaliation.C2SShieldOfRetaliationRelease;
 import it.hurts.sskirillss.relics.utils.EntityUtils;
 import it.hurts.sskirillss.relics.utils.MathUtils;
+import it.hurts.sskirillss.relics.utils.RelicStacks;
 import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.TargetingUtils;
 import net.minecraft.client.Minecraft;
@@ -73,48 +76,58 @@ public class ShieldOfRetaliationItem extends RelicItem {
         return RelicTemplate.builder()
                 .abilities(AbilitiesTemplate.builder()
                         .ability(AbilityTemplate.builder("retaliation")
+                                .activeContainers(RelicsRelicContainers.HANDS.get())
                                 .rankModifier(1, "projectile")
                                 .rankModifier(3, "stun")
                                 .rankModifier(5, "guard")
-                                .initialMaxLevel(10)
+                                .levelContribution(10)
                                 .stat(AbilityStatTemplate.builder("window")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(0.5D, 0.75D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 1.5D)
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("miss_damage")
+                                        .activeContainers(RelicsRelicContainers.INVENTORY.get())
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(1D, 0.75D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 0.1D)
                                         .formatValue(value -> (int) MathUtils.round(value * 100D, 0))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("miss_duration")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(5D, 3.5D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 1D)
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("cooldown")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(1.5D, 1D)
                                         .thresholdValue(0.05D, Double.MAX_VALUE)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 0.25D)
                                         .formatValue(value -> MathUtils.round(value, 2))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("projectile_damage")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(0.25D, 0.5D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 2.5D)
                                         .formatValue(value -> (int) MathUtils.round(value * 100D, 0))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("extension")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(0.5D, 0.75D)
                                         .thresholdValue(0.05D, Double.MAX_VALUE)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 2.5D)
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("stun_radius")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(1D, 2.5D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 5D)
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
                                 .stat(AbilityStatTemplate.builder("stun")
+                                        .stacking(StatStackingType.PARALLEL)
                                         .initialValue(0.5D, 1D)
                                         .targetValue(RelicsScalingModels.MULTIPLICATIVE_BASE.get(), 2.5D)
                                         .formatValue(value -> MathUtils.round(value, 1))
@@ -169,13 +182,20 @@ public class ShieldOfRetaliationItem extends RelicItem {
         return Math.max(1, (int) Math.round(ability.getStatData("window").getValue() * 20D));
     }
 
-    private int getCooldownTicks(Player player, ItemStack stack) {
+    private void startCooldown(Player player, ItemStack stack) {
         var ability = this.getRelicData(player, stack).getAbilitiesData().getAbilityData("retaliation");
 
         if (!ability.canPlayerUse(player))
-            return 0;
+            return;
 
-        return Math.max(1, (int) Math.round(ability.getStatData("cooldown").getValue() * 20D));
+        var ticks = Math.max(1, (int) Math.round(ability.getStatData("cooldown").getValue() * 20D));
+
+        stack.set(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN, ticks);
+        stack.set(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN_DURATION, ticks);
+    }
+
+    private static int getCooldownTicks(ItemStack stack) {
+        return stack.getOrDefault(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN, 0);
     }
 
     private static int getActiveTicks(ItemStack stack) {
@@ -255,12 +275,8 @@ public class ShieldOfRetaliationItem extends RelicItem {
             setMissedTicks(stack, Math.max(1, (int) Math.round(ability.getStatData("miss_duration").getValue() * 20D)));
         }
 
-        if (wasActive && stack.getItem() instanceof ShieldOfRetaliationItem relic) {
-            var cooldown = relic.getCooldownTicks(player, stack);
-
-            if (cooldown > 0)
-                player.getCooldowns().addCooldown(relic, cooldown);
-        }
+        if (wasActive && stack.getItem() instanceof ShieldOfRetaliationItem relic)
+            relic.startCooldown(player, stack);
 
         setActiveTicks(stack, 0);
         setActiveDuration(stack, 0);
@@ -656,10 +672,12 @@ public class ShieldOfRetaliationItem extends RelicItem {
         var stack = player.getItemInHand(hand);
         var ticks = this.getParryTicks(player, stack);
 
-        if (ticks <= 0 || isReleaseLocked(stack) || player.getCooldowns().isOnCooldown(this))
+        if (ticks <= 0 || getCooldownTicks(stack) > 0 || isReleaseLocked(stack) || player.isUsingItem() || player.getCooldowns().isOnCooldown(this))
             return InteractionResultHolder.pass(stack);
 
-        if (!level.isClientSide()) {
+        player.startUsingItem(hand);
+
+        if (!level.isClientSide() && isParryStack(player, stack)) {
             setActiveTicks(stack, ticks);
             setActiveDuration(stack, ticks);
             setSucceeded(stack, false);
@@ -667,8 +685,6 @@ public class ShieldOfRetaliationItem extends RelicItem {
             setReleaseLocked(stack, false);
             setCapturedProjectiles(stack, List.of());
         }
-
-        player.startUsingItem(hand);
 
         return InteractionResultHolder.consume(stack);
     }
@@ -680,8 +696,12 @@ public class ShieldOfRetaliationItem extends RelicItem {
         if (level.isClientSide() || !(entity instanceof Player player))
             return;
 
-        var ticks = getActiveTicks(stack);
+        var cooldown = getCooldownTicks(stack);
 
+        if (cooldown > 0)
+            stack.set(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN, cooldown - 1);
+
+        var ticks = getActiveTicks(stack);
         var missedTicks = getMissedTicks(stack);
 
         if (stack.getOrDefault(RelicsDataComponents.SHIELD_OF_RETALIATION_MISSED, false) && missedTicks > 0) {
@@ -724,6 +744,14 @@ public class ShieldOfRetaliationItem extends RelicItem {
     }
 
     @Override
+    public void onStopUsing(ItemStack stack, LivingEntity livingEntity, int timeCharged) {
+        super.onStopUsing(stack, livingEntity, timeCharged);
+
+        if (!livingEntity.level().isClientSide() && livingEntity instanceof Player player && getActiveTicks(stack) > 0)
+            finishParry(player, stack, true);
+    }
+
+    @Override
     public UseAnim getUseAnimation(ItemStack stack) {
         return UseAnim.BLOCK;
     }
@@ -735,6 +763,9 @@ public class ShieldOfRetaliationItem extends RelicItem {
 
     @Override
     public int getBarColor(ItemStack stack) {
+        if (getActiveTicks(stack) <= 0)
+            return 0x55AAFF;
+
         var max = Math.max(1, getActiveDuration(stack));
 
         return Mth.hsvToRgb(Math.max(0F, (float) getActiveTicks(stack) / max) / 3F, 1F, 1F);
@@ -742,14 +773,17 @@ public class ShieldOfRetaliationItem extends RelicItem {
 
     @Override
     public int getBarWidth(ItemStack stack) {
-        var max = Math.max(1, getActiveDuration(stack));
+        var ticks = getActiveTicks(stack);
 
-        return (int) Math.ceil((13F * getActiveTicks(stack)) / max);
+        if (ticks > 0)
+            return (int) Math.ceil(13F * ticks / Math.max(1, getActiveDuration(stack)));
+
+        return (int) Math.ceil(13F * getCooldownTicks(stack) / stack.getOrDefault(RelicsDataComponents.SHIELD_OF_RETALIATION_COOLDOWN_DURATION, 1));
     }
 
     @Override
     public boolean isBarVisible(ItemStack stack) {
-        return getActiveTicks(stack) > 0;
+        return getActiveTicks(stack) > 0 || getCooldownTicks(stack) > 0;
     }
 
     @EventBusSubscriber(modid = Relics.MODID)
@@ -771,17 +805,14 @@ public class ShieldOfRetaliationItem extends RelicItem {
             if (!(event.getEntity() instanceof Player player))
                 return;
 
-            var inventory = player.getInventory();
+            var shields = RelicStacks.lookup(player, stack -> stack.getItem() instanceof ShieldOfRetaliationItem, "retaliation");
 
-            for (int i = 0; i < inventory.getContainerSize(); i++) {
-                var stack = inventory.getItem(i);
+            for (var entry : shields.active(ability -> true)) {
+                var stack = entry.stack();
+                var ability = entry.ability();
+                var relic = (ShieldOfRetaliationItem) entry.relic();
 
-                if (!(stack.getItem() instanceof ShieldOfRetaliationItem relic))
-                    continue;
-
-                var ability = relic.getRelicData(player, stack).getAbilitiesData().getAbilityData("retaliation");
-
-                if (!ability.canPlayerUse(player) || getActiveTicks(stack) <= 0)
+                if (getActiveTicks(stack) <= 0)
                     continue;
 
                 if (!isParryStack(player, stack))
@@ -826,10 +857,7 @@ public class ShieldOfRetaliationItem extends RelicItem {
                         .build());
 
                 if (!ability.getRankModifierData("guard").isEnabled()) {
-                    var cooldown = relic.getCooldownTicks(player, stack);
-
-                    if (cooldown > 0)
-                        player.getCooldowns().addCooldown(relic, cooldown);
+                    relic.startCooldown(player, stack);
 
                     setActiveTicks(stack, 0);
                     setActiveDuration(stack, 0);
@@ -842,21 +870,16 @@ public class ShieldOfRetaliationItem extends RelicItem {
                 return;
             }
 
-            for (int i = 0; i < inventory.getContainerSize(); i++) {
-                var stack = inventory.getItem(i);
+            for (var entry : shields.forStat("miss_damage")) {
+                var stack = entry.stack();
 
-                if (!(stack.getItem() instanceof ShieldOfRetaliationItem relic) || !hasMissed(stack))
-                    continue;
-
-                var ability = relic.getRelicData(player, stack).getAbilitiesData().getAbilityData("retaliation");
-
-                if (!ability.canPlayerUse(player))
+                if (!hasMissed(stack))
                     continue;
 
                 setMissed(stack, false);
 
                 var amount = event.getAmount();
-                var multiplier = 1D + ability.getStatData("miss_damage").getValue();
+                var multiplier = 1D + entry.stat("miss_damage");
                 var modified = amount * multiplier;
 
                 if (Float.isFinite(amount) && Double.isFinite(modified) && modified <= Float.MAX_VALUE)
@@ -881,7 +904,9 @@ public class ShieldOfRetaliationItem extends RelicItem {
 
             var useDown = minecraft.options.keyUse.isDown();
 
-            if (wasUseDown && !useDown)
+            if (useDown)
+                releaseSyncTicks = 0;
+            else if (wasUseDown)
                 releaseSyncTicks = 5;
 
             if (releaseSyncTicks > 0) {

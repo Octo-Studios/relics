@@ -9,29 +9,35 @@ import lombok.NoArgsConstructor;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
 
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class AbilityConfigData {
-    @Prop(comment = "Number of leveling points needed to increase the ability level")
-    private int requiredPoints;
+    @Prop(comment = "Weight of this ability in the relic level cap")
+    private int levelWeight;
     @Prop(comment = "Relic level at which the ability becomes unlocked")
     private int requiredLevel;
-    @Prop(comment = "Highest level to which the ability can be upgraded")
-    private int maxLevel;
+    @Prop(comment = "Base level contribution of this ability to the relic level cap")
+    private int levelContribution;
 
     private Map<String, StatConfigData> stats = new LinkedHashMap<>();
 
     public AbilityTemplate toData(IRelicItem relic, String ability) {
         var template = relic.getDefaultAbilityTemplate(ability);
 
-        return template.toBuilder()
-                .requiredPoints(requiredPoints)
+        var builder = template.toBuilder()
+                .levelWeight(levelWeight)
                 .requiredLevel(requiredLevel)
-                .initialMaxLevel(maxLevel)
-                .stats(template.getStats().entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, entry -> stats.get(entry.getKey()).toData(relic, ability, entry.getKey()), (o1, o2) -> o1, LinkedHashMap::new)))
-                .build();
+                .levelContribution(levelContribution);
+
+        for (var id : template.getStats().keySet()) {
+            var stat = stats.get(id);
+
+            if (stat != null)
+                builder.stat(stat.toData(relic, ability, id));
+        }
+
+        return builder.build();
     }
 }

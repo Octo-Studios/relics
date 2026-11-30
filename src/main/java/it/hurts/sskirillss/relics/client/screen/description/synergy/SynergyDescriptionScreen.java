@@ -52,6 +52,8 @@ public class SynergyDescriptionScreen extends DescriptionScreen implements ITabb
     @Setter
     private DescriptionSubcategory subcategory = DescriptionSubcategories.getSubcategory("synergy_description");
 
+    private boolean selectedSynergyUnlocked;
+
     public SynergyDescriptionScreen(Player player, int container, int slot, Screen screen) {
         super(player, container, slot, screen);
 
@@ -69,6 +71,11 @@ public class SynergyDescriptionScreen extends DescriptionScreen implements ITabb
 
     @Override
     protected void init() {
+        this.selectedSynergyUnlocked = this.isSelectedSynergyUnlocked();
+
+        if (!this.selectedSynergyUnlocked)
+            this.subcategory = DescriptionSubcategories.getSubcategory("synergy_description");
+
         super.init();
 
         if (stack == null || !(stack.getItem() instanceof IRelicItem relic))
@@ -81,7 +88,7 @@ public class SynergyDescriptionScreen extends DescriptionScreen implements ITabb
         var relicData = relic.getRelicData(player, stack);
         var synergyData = relicData.getAbilitiesData().getSynergyData(synergy);
 
-        if (synergyData.getTemplate() == null)
+        if (synergyData == null)
             return;
 
         var synergies = relicData.getTemplate().getAbilities().getSynergies().keySet().stream()
@@ -138,6 +145,15 @@ public class SynergyDescriptionScreen extends DescriptionScreen implements ITabb
         this.initModeButtons();
     }
 
+    private boolean isSelectedSynergyUnlocked() {
+        if (!(stack.getItem() instanceof IRelicItem relic))
+            return false;
+
+        var synergy = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getSynergyData(this.getSelectedSynergy());
+
+        return synergy != null && synergy.isUnlocked();
+    }
+
     public void initModeButtons() {
         if (stack == null || !(stack.getItem() instanceof IRelicItem relic))
             return;
@@ -145,9 +161,8 @@ public class SynergyDescriptionScreen extends DescriptionScreen implements ITabb
         var synergy = this.getSelectedSynergy();
         var player = minecraft.player;
         var synergyData = relic.getRelicData(player, stack).getAbilitiesData().getSynergyData(synergy);
-        var template = synergyData.getTemplate();
 
-        if (synergyData.isUnlocked() && template != null && !template.getModes().isEmpty()) {
+        if (synergyData != null && synergyData.isUnlocked() && !synergyData.getTemplate().getModes().isEmpty()) {
             this.addRenderableWidget(new SynergyModeWidget(x + 100, y + 53, this, 1));
             this.addRenderableWidget(new SynergyModeWidget(x + 56, y + 53, this, -1));
         }
@@ -211,14 +226,26 @@ public class SynergyDescriptionScreen extends DescriptionScreen implements ITabb
 
     @Override
     public void render(GuiGraphics guiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
+        var live = getLiveStack(minecraft.player);
+
+        if (live.isEmpty())
+            return;
+
+        this.stack = live;
+
+        if (this.selectedSynergyUnlocked != this.isSelectedSynergyUnlocked())
+            this.rebuildWidgets();
+
         super.render(guiGraphics, pMouseX, pMouseY, pPartialTick);
 
         for (GuiEventListener listener : this.children()) {
             if (listener instanceof AbstractButton button && button.isHovered()
                     && button instanceof IHoverableWidget widget) {
+                guiGraphics.pose().pushPose();
                 guiGraphics.pose().translate(0, 0, 100);
 
                 widget.onHovered(guiGraphics, pMouseX, pMouseY);
+                guiGraphics.pose().popPose();
             }
         }
     }

@@ -75,12 +75,15 @@ public class C2SChangeAbilityTargetingOption implements CustomPacketPayload, IRe
             }
 
             var abilitiesData = relic.getRelicData(player, stack).getAbilitiesData();
-            AbilityTargetingTemplate targeting = null;
+            var synergyData = this.isSynergy() ? abilitiesData.getSynergyData(this.getTarget()) : null;
+
+            AbilityTargetingTemplate targeting;
 
             if (this.isSynergy()) {
-                var template = abilitiesData.getSynergyData(this.getTarget()).getTemplate();
+                if (synergyData == null || !synergyData.isUnlocked())
+                    return;
 
-                targeting = template == null ? null : template.getTargeting();
+                targeting = synergyData.getTemplate().getTargeting();
             } else {
                 var template = abilitiesData.getAbilityData(this.getTarget()).getTemplate();
 
@@ -111,8 +114,8 @@ public class C2SChangeAbilityTargetingOption implements CustomPacketPayload, IRe
                 return;
             }
 
-            if (this.isSynergy())
-                abilitiesData.getSynergyData(this.getTarget()).getTargetingData().setOption(option, selectorType, this.isValue());
+            if (synergyData != null)
+                synergyData.getTargetingData().setOption(option, selectorType, this.isValue());
             else
                 abilitiesData.getAbilityData(this.getTarget()).getTargetingData().setOption(option, selectorType, this.isValue());
         });

@@ -15,6 +15,7 @@ import it.hurts.sskirillss.relics.items.relics.feet.CutGlassBootItem;
 import it.hurts.sskirillss.relics.items.relics.ring.RingOfTheSevenDeadlySinsItem;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -39,6 +40,7 @@ public class RelicsDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Map<String, CutGlassBootItem.FluidEntry>>> CUT_GLASS_BOOT_FLUIDS = RelicsDataComponents.construct("cut_glass_boot/fluids", Codec.unboundedMap(Codec.STRING, CutGlassBootItem.FluidEntry.CODEC));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> CUT_GLASS_BOOT_SELECTED_FLUID_INDEX = RelicsDataComponents.construct("cut_glass_boot/selected_fluid_index", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Float>> CUT_GLASS_BOOT_SPEED_BLEND = RelicsDataComponents.construct("cut_glass_boot/speed_blend", Codec.FLOAT);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Double>> CUT_GLASS_BOOT_SPEED_BONUS = RelicsDataComponents.construct("cut_glass_boot/speed_bonus", Codec.DOUBLE);
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<List<RiderFluteItem.HorseSlotData>>> RIDER_FLUTE_SLOTS = RelicsDataComponents.construct("rider_flute/slots", Codec.list(RiderFluteItem.HorseSlotData.CODEC));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> RIDER_FLUTE_SELECTED_SLOT_INDEX = RelicsDataComponents.construct("rider_flute/selected_slot_index", Codec.INT);
@@ -63,6 +65,7 @@ public class RelicsDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> GLITCHY_MANTLE_STAND_TICKS = RelicsDataComponents.construct("glitchy_mantle/stand_ticks", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> GLITCHY_MANTLE_FORCED_FALL = RelicsDataComponents.construct("glitchy_mantle/forced_fall", Codec.BOOL);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Double>> GLITCHY_MANTLE_FORCED_FALL_START_Y = RelicsDataComponents.construct("glitchy_mantle/forced_fall_start_y", Codec.DOUBLE);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> GLITCHY_MANTLE_FORCED_FALL_PENDING = RelicsDataComponents.construct("glitchy_mantle/forced_fall_pending", Codec.BOOL);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> GLITCHY_MANTLE_PHASE_TICKS = RelicsDataComponents.construct("glitchy_mantle/phase_ticks", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Long>> GLITCHY_MANTLE_LAST_AIR_TICK = RelicsDataComponents.construct("glitchy_mantle/last_air_tick", Codec.LONG);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Long>> GLITCHY_MANTLE_LAST_PHASE_TICK = RelicsDataComponents.construct("glitchy_mantle/last_phase_tick", Codec.LONG);
@@ -70,12 +73,18 @@ public class RelicsDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> GLITCHY_MANTLE_ILLUSION_COOLDOWN = RelicsDataComponents.construct("glitchy_mantle/illusion_cooldown", Codec.INT);
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Vec3>> GHOSTLY_MANTLE_LAST_FOG_POS = RelicsDataComponents.construct("ghostly_mantle/last_fog_pos", Vec3.CODEC);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<GhostlyMantleItem.FogExposure>> GHOSTLY_MANTLE_FOG_EXPOSURE = DATA_COMPONENTS.register("ghostly_mantle/fog_exposure",
+            () -> DataComponentType.<GhostlyMantleItem.FogExposure>builder()
+                    .networkSynchronized(StreamCodec.of((buffer, exposure) -> {}, buffer -> GhostlyMantleItem.FogExposure.EMPTY))
+                    .build());
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Map<String, GhostlyMantleItem.GazeChargeData>>> GHOSTLY_MANTLE_GAZE_CHARGES = RelicsDataComponents.construct("ghostly_mantle/gaze_charges", Codec.unboundedMap(Codec.STRING, GhostlyMantleItem.GazeChargeData.CODEC));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> GHOSTLY_MANTLE_ESCAPE_COOLDOWN = RelicsDataComponents.construct("ghostly_mantle/escape_cooldown", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Map<String, Double>>> GHOSTLY_MANTLE_REPRISAL_MARKS = RelicsDataComponents.construct("ghostly_mantle/reprisal_marks", Codec.unboundedMap(Codec.STRING, Codec.DOUBLE));
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> SHIELD_OF_RETALIATION_PARRY_TICKS = RelicsDataComponents.construct("shield_of_retaliation/parry_ticks", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> SHIELD_OF_RETALIATION_PARRY_DURATION = RelicsDataComponents.construct("shield_of_retaliation/parry_duration", Codec.INT);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> SHIELD_OF_RETALIATION_COOLDOWN = RelicsDataComponents.construct("shield_of_retaliation/cooldown", Codec.INT);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> SHIELD_OF_RETALIATION_COOLDOWN_DURATION = RelicsDataComponents.construct("shield_of_retaliation/cooldown_duration", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> SHIELD_OF_RETALIATION_PARRY_SUCCEEDED = RelicsDataComponents.construct("shield_of_retaliation/parry_succeeded", Codec.BOOL);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Boolean>> SHIELD_OF_RETALIATION_MISSED = RelicsDataComponents.construct("shield_of_retaliation/missed", Codec.BOOL);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> SHIELD_OF_RETALIATION_MISSED_TICKS = RelicsDataComponents.construct("shield_of_retaliation/missed_ticks", Codec.INT);
@@ -105,6 +114,9 @@ public class RelicsDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<PetBoneItem.PetBoneData>> PET_BONE_DATA = RelicsDataComponents.construct("pet_bone/data", PetBoneItem.PetBoneData.CODEC);
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<List<AstralSatchelItem.Entry>>> ASTRAL_SATCHEL_ENTRIES = RelicsDataComponents.construct("astral_satchel/entries", Codec.list(AstralSatchelItem.Entry.CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Vec3>> ASTRAL_SATCHEL_RETURN_POSITION = RelicsDataComponents.construct("astral_satchel/return_position", Vec3.CODEC);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> ASTRAL_SATCHEL_COOLDOWN = RelicsDataComponents.construct("astral_satchel/cooldown", Codec.INT);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> ASTRAL_SATCHEL_COOLDOWN_DURATION = RelicsDataComponents.construct("astral_satchel/cooldown_duration", Codec.INT);
 
     public static <T> DeferredHolder<DataComponentType<?>, DataComponentType<T>> construct(String name, Codec<T> codec) {
         return DATA_COMPONENTS.register(name, () -> DataComponentType.<T>builder()

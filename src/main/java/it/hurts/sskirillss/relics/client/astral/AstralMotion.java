@@ -1,11 +1,14 @@
 package it.hurts.sskirillss.relics.client.astral;
 
 import it.hurts.sskirillss.relics.items.AstralSatchelItem;
+import it.hurts.sskirillss.relics.items.AstralSatchelItem.MergePair;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SMergeAstralSatchelItems;
+import it.unimi.dsi.fastutil.objects.Object2IntOpenCustomHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemStackLinkedSet;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
@@ -13,6 +16,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public class AstralMotion {
@@ -41,8 +45,12 @@ public class AstralMotion {
     private static final Map<UUID, Pulse> PULSES = new HashMap<>();
     private static final List<Flyer> FLYERS = new ArrayList<>();
 
-    private static Map<UUID, AstralSatchelItem.Entry> previous = Map.of();
-    private static Merge pendingMerge;
+    private static final List<MergePair> ATTRACTIONS = new ArrayList<>();
+    private static final Set<UUID> ATTRACTED = new HashSet<>();
+    private static final Map<UUID, PendingMerge> PENDING = new HashMap<>();
+    private static List<AstralSatchelItem.Entry> lastEntries = List.of();
+    private static Map<UUID, AstralSatchelItem.Entry> entriesById = Map.of();
+    private static boolean infiniteStacks;
 
     public record Pulse(long born, float strength) {
     }
@@ -50,7 +58,7 @@ public class AstralMotion {
     public record Flyer(ItemStack stack, Vec3 start, long born, Vec3 bend) {
     }
 
-    public record Merge(UUID first, UUID second, long born) {
+    private record PendingMerge(MergePair pair, long born) {
     }
 
     public record Slide(List<Vec3> path, Vec3 origin, long born, boolean thrown) {
@@ -78,15 +86,10 @@ public class AstralMotion {
     public static void begin(List<AstralSatchelItem.Entry> entries) {
         reset();
 
-        var map = new HashMap<UUID, AstralSatchelItem.Entry>();
-
-        for (var entry : entries) {
+        for (var entry : entries)
             BIRTHS.put(entry.id(), -1L);
 
-            map.put(entry.id(), entry);
-        }
-
-        previous = map;
+        refreshEntries(entries, System.nanoTime());
     }
 
     public static void reset() {
@@ -97,8 +100,13 @@ public class AstralMotion {
         PULSES.clear();
         FLYERS.clear();
 
-        previous = Map.of();
-        pendingMerge = null;
+        ATTRACTIONS.clear();
+        ATTRACTED.clear();
+        PENDING.clear();
+
+        lastEntries = List.of();
+        entriesById = Map.of();
+        infiniteStacks = false;
     }
 
     public static void onMotion(UUID id, List<Vec3> path, boolean thrown) {
@@ -130,23 +138,78 @@ public class AstralMotion {
 
     public static void tick(List<AstralSatchelItem.Entry> entries) {
         var now = System.nanoTime();
+
+        PREVIOUS_OFFSETS.clear();
+        PREVIOUS_OFFSETS.putAll(OFFSETS);
+
+        refreshEntries(entries, now);
+
+        PENDING.values().removeIf(merge -> now - merge.born() > MERGE_TIMEOUT);
+        SLIDES.values().removeIf(slide -> slide.progress(SLIDE_TAIL) >= 1F);
+        PULSES.values().removeIf(pulse -> (now - pulse.born()) / 1.0E9F > PULSE_DURATION);
+        FLYERS.removeIf(flyer -> (now - flyer.born()) / 1.0E9F > FLY_DURATION);
+
+        var ready = attract(now, AstralSpace.isActive());
+
+        if (!ready.isEmpty())
+            NetworkHandler.sendToServer(new C2SMergeAstralSatchelItems(ready));
+    }
+
+    private static void refreshEntries(List<AstralSatchelItem.Entry> entries, long now) {
+        var changed = !sameEntries(entries, lastEntries);
+        lastEntries = entries;
+
+        if (changed)
+            updateEntries(entries, now);
+
+        var unlimited = entries.size() >= 2 && AstralSatchelItem.hasInfiniteStacks(MC.player, AstralSatchelItem.find(MC.player));
+
+        if (changed || unlimited != infiniteStacks) {
+            infiniteStacks = unlimited;
+
+            findAttractions(entries, unlimited);
+        }
+    }
+
+    private static boolean sameEntries(List<AstralSatchelItem.Entry> entries, List<AstralSatchelItem.Entry> oldEntries) {
+        if (entries == oldEntries)
+            return true;
+
+        if (entries.size() != oldEntries.size())
+            return false;
+
+        for (var i = 0; i < entries.size(); i++) {
+            var a = entries.get(i);
+            var b = oldEntries.get(i);
+
+            if (!a.id().equals(b.id()) || a.amount() != b.amount() || !a.position().equals(b.position()) || !ItemStack.isSameItemSameComponents(a.stack(), b.stack()))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static void updateEntries(List<AstralSatchelItem.Entry> entries, long now) {
         var current = new HashMap<UUID, AstralSatchelItem.Entry>();
 
         for (var entry : entries)
             current.put(entry.id(), entry);
 
-        PREVIOUS_OFFSETS.clear();
-        PREVIOUS_OFFSETS.putAll(OFFSETS);
+        for (var old : entriesById.values()) {
+            if (current.containsKey(old.id()))
+                continue;
 
-        for (var old : previous.values()) {
-            if (current.containsKey(old.id()) || pendingMerge != null && pendingMerge.second().equals(old.id()))
+            var pending = PENDING.get(old.id());
+
+            if (pending != null && pending.pair().second().equals(old.id()) && current.containsKey(pending.pair().first())
+                    && current.get(pending.pair().first()).amount() > entriesById.get(pending.pair().first()).amount())
                 continue;
 
             spawnFlyers(old.stack(), getPosition(old, 1F), old.amount(), now);
         }
 
         for (var entry : entries) {
-            var old = previous.get(entry.id());
+            var old = entriesById.get(entry.id());
 
             if (old == null) {
                 var slide = SLIDES.get(entry.id());
@@ -156,8 +219,17 @@ public class AstralMotion {
                 continue;
             }
 
-            if (!old.position().equals(entry.position()) && !SLIDES.containsKey(entry.id()))
-                OFFSETS.merge(entry.id(), getSettled(old.position()).subtract(getSettled(entry.position())), Vec3::add);
+            if (!old.position().equals(entry.position())) {
+                var slide = SLIDES.get(entry.id());
+
+                if (slide == null || !slide.path().getLast().equals(entry.position())) {
+                    var offset = getPosition(old, 1F).subtract(getSettled(entry.position()));
+
+                    SLIDES.remove(entry.id());
+                    OFFSETS.put(entry.id(), offset);
+                    PREVIOUS_OFFSETS.put(entry.id(), offset);
+                }
+            }
 
             if (old.amount() == entry.amount())
                 continue;
@@ -168,80 +240,91 @@ public class AstralMotion {
                 spawnFlyers(entry.stack(), getPosition(entry, 1F), old.amount() - entry.amount(), now);
         }
 
-        if (pendingMerge != null && (!current.containsKey(pendingMerge.second()) || now - pendingMerge.born() > MERGE_TIMEOUT))
-            pendingMerge = null;
-
-        SLIDES.values().removeIf(slide -> slide.progress(-SLIDE_TAIL) >= 1F);
-        PULSES.values().removeIf(pulse -> (now - pulse.born()) / 1.0E9F > PULSE_DURATION);
-        FLYERS.removeIf(flyer -> (now - flyer.born()) / 1.0E9F > FLY_DURATION);
-
+        PENDING.values().removeIf(merge -> !current.containsKey(merge.pair().first()) || !current.containsKey(merge.pair().second()));
         BIRTHS.keySet().retainAll(current.keySet());
         OFFSETS.keySet().retainAll(current.keySet());
         PULSES.keySet().retainAll(current.keySet());
 
-        attract(entries, now);
-
-        previous = current;
+        entriesById = current;
     }
 
-    private static void attract(List<AstralSatchelItem.Entry> entries, long now) {
-        var player = MC.player;
+    private static void findAttractions(List<AstralSatchelItem.Entry> entries, boolean unlimited) {
+        ATTRACTIONS.clear();
+        ATTRACTED.clear();
 
-        if (player == null)
-            return;
+        var nextMatching = new int[entries.size()];
+        var nextByStack = new Object2IntOpenCustomHashMap<ItemStack>(ItemStackLinkedSet.TYPE_AND_TAG);
 
-        var pulled = new HashSet<UUID>();
-        var positions = new ArrayList<Vec3>();
+        nextByStack.defaultReturnValue(-1);
 
-        for (var entry : entries)
-            positions.add(getPosition(entry, 1F));
+        for (var i = entries.size() - 1; i >= 0; i--)
+            nextMatching[i] = nextByStack.put(entries.get(i).stack(), i);
 
         for (var i = 0; i < entries.size(); i++) {
             var a = entries.get(i);
 
-            if (pulled.contains(a.id()))
+            if (nextMatching[i] < 0 || ATTRACTED.contains(a.id()))
                 continue;
 
-            for (var j = i + 1; j < entries.size(); j++) {
+            var limit = AstralSatchelItem.getStackLimit(a.stack(), unlimited);
+
+            if (a.amount() >= limit)
+                continue;
+
+            for (var j = nextMatching[i]; j >= 0; j = nextMatching[j]) {
                 var b = entries.get(j);
 
-                if (pulled.contains(b.id()) || !ItemStack.isSameItemSameComponents(a.stack(), b.stack()) || a.position().distanceTo(b.position()) > AstralSatchelItem.MERGE_RANGE)
+                if ((long) a.amount() + b.amount() > limit || ATTRACTED.contains(b.id()) || a.position().distanceToSqr(b.position()) > Mth.square(AstralSatchelItem.MERGE_RANGE))
                     continue;
 
-                if ((long) a.amount() + b.amount() > AstralSatchelItem.getStackLimit(player, a.stack()))
-                    continue;
-
-                pulled.add(a.id());
-                pulled.add(b.id());
-
-                var gap = positions.get(j).subtract(positions.get(i));
-                var distance = gap.length();
-
-                if (distance < ATTRACT_CONTACT) {
-                    if (pendingMerge == null) {
-                        pendingMerge = new Merge(a.id(), b.id(), now);
-
-                        NetworkHandler.sendToServer(new C2SMergeAstralSatchelItems(a.id(), b.id()));
-                    }
-
-                    break;
-                }
-
-                var closeness = Mth.clamp(1D - distance / AstralSatchelItem.MERGE_RANGE, 0D, 1D);
-                var speed = Mth.lerp(closeness * closeness, ATTRACT_MIN_SPEED, ATTRACT_MAX_SPEED);
-                var step = gap.scale(Math.min(speed * TICK_DELTA, distance) / distance * 0.5D);
-
-                OFFSETS.merge(a.id(), step, Vec3::add);
-                OFFSETS.merge(b.id(), step.reverse(), Vec3::add);
-
+                ATTRACTIONS.add(new MergePair(a.id(), b.id()));
+                ATTRACTED.add(a.id());
+                ATTRACTED.add(b.id());
                 break;
             }
+        }
+    }
+
+    private static List<MergePair> attract(long now, boolean active) {
+        if (ATTRACTIONS.isEmpty() && OFFSETS.isEmpty())
+            return List.of();
+
+        var ready = new ArrayList<MergePair>();
+
+        for (var pair : ATTRACTIONS) {
+            if (PENDING.containsKey(pair.first()) || PENDING.containsKey(pair.second()))
+                continue;
+
+            var gap = getPosition(entriesById.get(pair.second()), 1F).subtract(getPosition(entriesById.get(pair.first()), 1F));
+            var distance = gap.length();
+
+            if (distance < ATTRACT_CONTACT) {
+                if (active && ready.size() < C2SMergeAstralSatchelItems.MAX_PAIRS) {
+                    var pending = new PendingMerge(pair, now);
+
+                    PENDING.put(pair.first(), pending);
+                    PENDING.put(pair.second(), pending);
+
+                    ready.add(pair);
+                }
+
+                continue;
+            }
+
+            var closeness = Mth.clamp(1D - distance / AstralSatchelItem.MERGE_RANGE, 0D, 1D);
+            var speed = Mth.lerp(closeness * closeness, ATTRACT_MIN_SPEED, ATTRACT_MAX_SPEED);
+            var step = gap.scale(Math.min(speed * TICK_DELTA, distance) / distance * 0.5D);
+
+            OFFSETS.merge(pair.first(), step, Vec3::add);
+            OFFSETS.merge(pair.second(), step.reverse(), Vec3::add);
         }
 
         var decay = Math.exp(-OFFSET_DECAY * TICK_DELTA);
 
-        OFFSETS.replaceAll((id, offset) -> pulled.contains(id) ? offset : offset.scale(decay));
-        OFFSETS.entrySet().removeIf(entry -> !pulled.contains(entry.getKey()) && entry.getValue().lengthSqr() < 1.0E-4D);
+        OFFSETS.replaceAll((id, offset) -> ATTRACTED.contains(id) ? offset : offset.scale(decay));
+        OFFSETS.entrySet().removeIf(entry -> !ATTRACTED.contains(entry.getKey()) && entry.getValue().lengthSqr() < 1.0E-4D);
+
+        return ready;
     }
 
     public static int getCopies(int amount) {

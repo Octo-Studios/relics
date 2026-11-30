@@ -2,18 +2,22 @@ package it.hurts.sskirillss.relics.api.relics.data;
 
 import it.hurts.sskirillss.relics.api.events.relic.GatherRelicTemplateCacheKeyEvent;
 import it.hurts.sskirillss.relics.api.events.relic.ModifyRelicTemplateEvent;
+import it.hurts.sskirillss.relics.api.relic_containers.RelicContainer;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.api.relics.RelicComponent;
 import it.hurts.sskirillss.relics.api.relics.RelicTemplate;
 import it.hurts.sskirillss.relics.handlers.CacheHandler;
 import it.hurts.sskirillss.relics.init.RelicsDataComponents;
+import it.hurts.sskirillss.relics.init.RelicsRelicContainers;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
+import top.theillusivec4.curios.api.type.capability.ICurioItem;
 
-import javax.annotation.Nullable;
 import java.util.Arrays;
+import java.util.List;
+import javax.annotation.Nullable;
 
 public class RelicData {
     private final IRelicItem relic;
@@ -68,6 +72,15 @@ public class RelicData {
         return event;
     }
 
+    public List<RelicContainer> getActiveContainers() {
+        var configured = getTemplate().getActiveContainers();
+
+        if (!configured.isEmpty())
+            return configured;
+
+        return List.of(getRelic() instanceof ICurioItem ? RelicsRelicContainers.CURIOS.get() : RelicsRelicContainers.INVENTORY.get());
+    }
+
     public RelicComponent getComponent() {
         return this.getStack().getOrDefault(RelicsDataComponents.RELIC, RelicComponent.EMPTY);
     }
@@ -93,8 +106,12 @@ public class RelicData {
     }
 
     public int calculateMaxLevel() {
+        return calculateMaxLevel(getLevelingData().getRank());
+    }
+
+    public int calculateMaxLevel(int rank) {
         return this.getTemplate().getAbilities().getAbilities().values().stream()
-                .mapToInt(template -> template.getInitialMaxLevel() * template.getRequiredPoints())
+                .mapToInt(template -> template.getLevelContribution(rank) * template.getLevelWeight())
                 .sum();
     }
 
@@ -113,7 +130,7 @@ public class RelicData {
         var filtered = abilities.keySet().stream()
                 .filter(ability -> {
                     var abilityData = abilitiesData.getAbilityData(ability);
-                    return abilityData != null && abilityData.canBeUpgraded() && abilityData.isUnlocked();
+                    return abilityData != null && abilityData.hasStats() && abilityData.isUnlocked();
                 })
                 .mapToInt(ability -> abilitiesData.getAbilityData(ability).calculateQuality())
                 .toArray();
@@ -137,18 +154,13 @@ public class RelicData {
 
     public double calculateProgress() {
         var levelingData = this.getLevelingData();
-        var unspentPoints = levelingData.getPoints();
         var template = this.getTemplate().getLeveling();
         var rank = levelingData.getRank();
         var maxRank = template.getMaxRank();
-        var level = levelingData.getLevel();
-        var maxLevel = this.calculateMaxLevel();
         var quality = this.calculateQuality();
         var maxQuality = this.getMaxQuality();
 
-        var adjustedUnits = Math.max(0.0, Math.min(level - (unspentPoints * 0.5), maxLevel));
-
-        var levelFraction = (maxLevel > 0) ? (adjustedUnits / maxLevel) : 0.0;
+        var levelFraction = levelingData.getLevelProgress(rank);
         var totalSegments = Math.max(1, maxRank + 1);
         var completedSegments = Math.max(0, Math.min(rank, maxRank));
 

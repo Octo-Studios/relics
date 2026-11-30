@@ -39,6 +39,12 @@ public class ElectricSparkEntity extends ThrowableProjectile implements ITargeta
     @Getter
     @Setter
     private ItemStack stack = ItemStack.EMPTY;
+    @Setter
+    @Nullable
+    private ItemStack damageStack;
+    @Setter
+    @Nullable
+    private ItemStack bounceStack;
 
     private Set<String> bouncedTargets = new HashSet<>();
 
@@ -180,13 +186,19 @@ public class ElectricSparkEntity extends ThrowableProjectile implements ITargeta
                 this.setTarget(null);
                 this.setBounces(this.getBounces() - 1);
 
-                if (!level.isClientSide()) {
-                    if (stack.getItem() instanceof JellyfishNecklaceItem relic && owner instanceof LivingEntity entity) {
-                        relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("arcs_bounces").addValue(1);
+                if (!level.isClientSide() && owner instanceof LivingEntity entity) {
+                    var damageStack = this.damageStack != null ? this.damageStack : this.stack;
 
-                        relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("arcs_damage").addValue(damage);
+                    if (damageStack.getItem() instanceof JellyfishNecklaceItem relic)
+                        relic.getRelicData(entity, damageStack).getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("arcs_damage").addValue(damage);
 
-                        relic.getRelicData(entity, stack).getLevelingData().addExperience("shock", "arcs_bouncing", 1);
+                    var bounceStack = this.bounceStack != null ? this.bounceStack : this.stack;
+
+                    if (bounceStack.getItem() instanceof JellyfishNecklaceItem relic) {
+                        var relicData = relic.getRelicData(entity, bounceStack);
+
+                        relicData.getAbilitiesData().getAbilityData("shock").getStatisticData().getMetricData("arcs_bounces").addValue(1);
+                        relicData.getLevelingData().addExperience("shock", "arcs_bouncing", 1);
                     }
                 }
             } else {
@@ -225,6 +237,14 @@ public class ElectricSparkEntity extends ThrowableProjectile implements ITargeta
     public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
 
+        tag.put("stack", this.getStack().saveOptional(this.registryAccess()));
+
+        if (this.damageStack != null)
+            tag.put("damage_stack", this.damageStack.saveOptional(this.registryAccess()));
+
+        if (this.bounceStack != null)
+            tag.put("bounce_stack", this.bounceStack.saveOptional(this.registryAccess()));
+
         tag.putInt("bounces", this.getBounces());
         tag.putFloat("damage", this.getDamage());
         tag.putFloat("distance", this.getDistance());
@@ -236,6 +256,9 @@ public class ElectricSparkEntity extends ThrowableProjectile implements ITargeta
     public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
 
+        this.setStack(ItemStack.parseOptional(this.registryAccess(), tag.getCompound("stack")));
+        this.damageStack = tag.contains("damage_stack") ? ItemStack.parseOptional(this.registryAccess(), tag.getCompound("damage_stack")) : null;
+        this.bounceStack = tag.contains("bounce_stack") ? ItemStack.parseOptional(this.registryAccess(), tag.getCompound("bounce_stack")) : null;
         this.setBounces(tag.getInt("bounces"));
         this.setDamage(tag.getFloat("damage"));
         this.setDistance(tag.getFloat("distance"));
