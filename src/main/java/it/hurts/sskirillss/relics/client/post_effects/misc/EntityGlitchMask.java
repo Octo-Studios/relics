@@ -3,6 +3,7 @@ package it.hurts.sskirillss.relics.client.post_effects.misc;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import it.hurts.sskirillss.relics.init.RelicsMobEffects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
@@ -13,6 +14,7 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 
 public class EntityGlitchMask {
@@ -67,12 +69,11 @@ public class EntityGlitchMask {
             return;
 
         var main = MC.getMainRenderTarget();
-        var maskBuffer = new ByteBufferBuilder(RenderType.SMALL_BUFFER_SIZE);
-        var buffer = MultiBufferSource.immediate(maskBuffer);
+        var modelType = model.renderType(texture);
 
         renderingMask = true;
 
-        try {
+        try (var buffer = new MaskBufferSource(modelType)) {
             if (!depthCopied) {
                 mask.copyDepthFrom(main);
                 depthCopied = true;
@@ -80,22 +81,44 @@ public class EntityGlitchMask {
 
             mask.bindWrite(false);
 
-            var vertexConsumer = buffer.getBuffer(model.renderType(texture));
-
-            model.renderToBuffer(poseStack, vertexConsumer, packedLight, OverlayTexture.NO_OVERLAY, -1);
-            renderedThisFrame = true;
+            model.renderToBuffer(poseStack, buffer.getBuffer(modelType), packedLight, OverlayTexture.NO_OVERLAY, -1);
 
             if (!entity.isSpectator()) {
                 for (var layer : layers)
                     layer.render(poseStack, buffer, packedLight, entity, limbSwing, limbSwingAmount, partialTicks, ageInTicks, netHeadYaw, headPitch);
             }
-        } finally {
-            buffer.endBatch();
-            maskBuffer.discard();
 
+            buffer.endBatch();
+
+            renderedThisFrame = true;
+        } finally {
             renderingMask = false;
 
             main.bindWrite(false);
+        }
+    }
+
+    private static final class MaskBufferSource extends MultiBufferSource.BufferSource implements AutoCloseable {
+        private final RenderType modelType;
+
+        private MaskBufferSource(RenderType modelType) {
+            super(new ByteBufferBuilder(modelType.bufferSize()), new LinkedHashMap<>());
+
+            this.modelType = modelType;
+        }
+
+        @Override
+        public VertexConsumer getBuffer(RenderType type) {
+            if (type != modelType)
+                fixedBuffers.computeIfAbsent(type, key -> new ByteBufferBuilder(key.bufferSize()));
+
+            return super.getBuffer(type);
+        }
+
+        @Override
+        public void close() {
+            sharedBuffer.close();
+            fixedBuffers.values().forEach(ByteBufferBuilder::close);
         }
     }
 }
