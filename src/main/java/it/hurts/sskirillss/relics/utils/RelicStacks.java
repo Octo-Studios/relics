@@ -213,7 +213,11 @@ public final class RelicStacks implements Iterable<RelicStacks.Entry> {
     public record Best(Entry entry, double value) {
     }
 
-    public record Entry(LivingEntity entity, ItemStack stack, IRelicItem relic, AbilityData ability) {
+    public record Entry(LivingEntity entity, ItemStack stack, IRelicItem relic, AbilityData ability, String statId) {
+        public Entry(LivingEntity entity, ItemStack stack, IRelicItem relic, AbilityData ability) {
+            this(entity, stack, relic, ability, null);
+        }
+
         public RelicData relicData() {
             return ability.getAbilitiesData().getRelicData();
         }

@@ -88,8 +88,7 @@ public class AbilityDescriptionContainerWidget extends DescriptionContainerWidge
         var ability = ((IRelicItem) stack.getItem()).getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(screen.getSelectedAbility());
         var stat = ability.getStatData(ability.getTemplate().getStats().keySet().stream().toList().get(hoveredStat.index()));
         var template = stat.getTemplate();
-        var lines = DescriptionUtils.statTooltip(template.getStacking().getType(), stack, stat.getStacking(), stat.getValue(),
-                value -> hoveredStat.format(formatValue(template, value)), false);
+        var lines = DescriptionUtils.statTooltip(stat, value -> hoveredStat.format(formatValue(template, value)));
 
         DescriptionUtils.drawActionTooltip(graphics, minecraft.font, lines, mouseX + 2, mouseY);
     }

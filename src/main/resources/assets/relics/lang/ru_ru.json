@@ -88,6 +88,7 @@
   "relics.description.researching.relic.experience.extra_info": "Получается при использовании способностей реликвии по прямому назначению (подробнее можно узнать в разделе источников получения опыта). При достижении максимального значения опыта уровень реликвии увеличивается на 1, делая все её разблокированные способности сильнее.",
 
   "relics.description.ability.stat.stacking": "Тип сложения:",
+  "relics.description.ability.stat.stacking_group": "Группа сложения:",
   "relics.description.ability.stat.stacking.detail": "%1$s - %2$s",
   "relics.description.ability.stat.efficiency": "Эффективность:",
   "relics.description.ability.stat.efficiency.description": "Доступные копии одной реликвии сравниваются по этой характеристике. Лучшая получает 100%% эффективности, вторая - 50%%, третья - 25%%. У каждой следующей эффективность снижается вдвое.",

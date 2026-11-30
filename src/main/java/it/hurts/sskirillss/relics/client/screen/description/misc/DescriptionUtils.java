@@ -4,11 +4,13 @@ import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
+import it.hurts.sskirillss.relics.api.relics.data.AbilityStatData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FormattedCharSequence;
@@ -16,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
@@ -24,6 +27,7 @@ import javax.annotation.Nullable;
 import java.awt.*;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.DoubleFunction;
@@ -91,6 +95,25 @@ public class DescriptionUtils {
 
     @OnlyIn(Dist.CLIENT)
     public static List<MutableComponent> statTooltip(StatStackingType type, ItemStack stack, StatStacking<?> result, double value, DoubleFunction<String> format, boolean showMatchingTotal) {
+        return statTooltip(type, stack, result, value, format, showMatchingTotal, List.of());
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    public static List<MutableComponent> statTooltip(StatStackingType type, ItemStack stack, StatStacking<?> result, double value, DoubleFunction<String> format, boolean showMatchingTotal, List<Item> partners) {
+        var selected = result.entries().stream().filter(entry -> entry.stack() == stack).findFirst().orElse(null);
+
+        return statTooltip(type, result, selected, value, format, showMatchingTotal, partners);
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    public static List<MutableComponent> statTooltip(AbilityStatData stat, DoubleFunction<String> format) {
+        var result = stat.getStacking();
+
+        return statTooltip(stat.getTemplate().getStacking().getType(), result, result.entry(stat).orElse(null), stat.getValue(), format, false, stat.getStackingPartners());
+    }
+
+    @OnlyIn(Dist.CLIENT)
+    private static List<MutableComponent> statTooltip(StatStackingType type, StatStacking<?> result, @Nullable StatStacking.Entry<?> selected, double value, DoubleFunction<String> format, boolean showMatchingTotal, List<Item> partners) {
         var key = "relics.description.ability.stat.stacking." + type.name().toLowerCase(Locale.ROOT);
         var stacking = Component.translatable(key);
         var shiftDown = Screen.hasShiftDown();
@@ -101,15 +124,20 @@ public class DescriptionUtils {
 
         lines.add(tooltipLabel("relics.description.ability.stat.stacking").append(stacking));
 
-        if (type.ranksCopiesByStat()) {
-            var efficiency = result.efficiency(stack);
+        if (!partners.isEmpty()) {
+            var names = partners.stream().map(Item::getDescription).sorted(Comparator.comparing(Component::getString)).toList();
 
-            if (type == StatStackingType.BEST) {
-                if (efficiency.isPresent())
-                    lines.add(Component.translatable(key + (result.entries().getFirst().stack() == stack ? ".selected" : ".other")));
-            } else
-                efficiency.ifPresent(weight -> lines.add(tooltipLabel("relics.description.ability.stat.efficiency")
-                        .append(BigDecimal.valueOf(weight * 100D).stripTrailingZeros().toPlainString() + "%")));
+            lines.add(tooltipLabel("relics.description.ability.stat.stacking_group").append(ComponentUtils.formatList(names, ComponentUtils.DEFAULT_SEPARATOR)));
+        }
+
+        if (type.ranksCopiesByStat()) {
+            if (selected != null) {
+                if (type == StatStackingType.BEST)
+                    lines.add(Component.translatable(key + (result.entries().getFirst() == selected ? ".selected" : ".other")));
+                else
+                    lines.add(tooltipLabel("relics.description.ability.stat.efficiency")
+                            .append(BigDecimal.valueOf(selected.efficiency() * 100D).stripTrailingZeros().toPlainString() + "%"));
+            }
 
             if (result.entries().size() > 1)
                 result.total().ifPresent(total -> {

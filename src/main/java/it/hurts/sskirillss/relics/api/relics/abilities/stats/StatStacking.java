@@ -1,9 +1,13 @@
 package it.hurts.sskirillss.relics.api.relics.abilities.stats;
 
+import it.hurts.sskirillss.relics.api.relic_containers.RelicContainer;
+import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.misc.ThresholdValue;
 import it.hurts.sskirillss.relics.api.relics.data.AbilityStatData;
+import it.hurts.sskirillss.relics.init.RelicsRegistries;
 import it.hurts.sskirillss.relics.utils.RelicStacks;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
@@ -35,9 +39,45 @@ public final class StatStacking<T> {
 
         var ability = stat.getAbilityData();
         var relic = ability.getAbilitiesData().getRelicData();
-        var copies = RelicStacks.forStat(relic.getEntity(), relic.getStack().getItem(), ability.getId(), stat.getId());
 
+        if (template.getStacking().getGroup() != null)
+            return fromGroup(relic.getEntity(), template);
+
+        var copies = RelicStacks.forStat(relic.getEntity(), relic.getStack().getItem(), ability.getId(), stat.getId());
         return of(copies, stat.getId(), template);
+    }
+
+    private static StatStacking<RelicStacks.Entry> fromGroup(LivingEntity entity, AbilityStatTemplate requested) {
+        var values = new ArrayList<Value<RelicStacks.Entry>>();
+        var groupTemplate = requested;
+
+        for (var located : RelicContainer.locate(entity, RelicsRegistries.RELIC_CONTAINER_REGISTRY, stack -> stack.getItem() instanceof IRelicItem)) {
+            var stack = located.stack();
+            var relic = (IRelicItem) stack.getItem();
+            var abilities = relic.getRelicData(entity, stack).getAbilitiesData();
+
+            for (var abilityTemplate : abilities.getTemplate().getAbilities().values()) {
+                for (var candidate : abilityTemplate.getStats().values()) {
+                    if (!requested.canStackWith(candidate))
+                        continue;
+
+                    var ability = abilities.getAbilityData(abilityTemplate.getId());
+                    var stat = ability.getStatData(candidate.getId());
+
+                    if (Collections.disjoint(located.containers(), stat.getActiveContainers()) || !candidate.getStacking().isAvailable(ability))
+                        continue;
+
+                    if (values.isEmpty())
+                        groupTemplate = candidate;
+
+                    var source = new RelicStacks.Entry(entity, stack, relic, ability, stat.getId());
+
+                    values.add(new Value<>(source, stack, stat.getRawValue()));
+                }
+            }
+        }
+
+        return rank(values, groupTemplate.getStacking(), groupTemplate.getThresholdValue(), groupTemplate.getRounding(), groupTemplate.isLowerBetter());
     }
 
     public static StatStacking<RelicStacks.Entry> fromParticipants(RelicStacks copies, String id) {
@@ -51,18 +91,14 @@ public final class StatStacking<T> {
         if (template == null || !template.getStacking().getType().ranksCopiesByStat())
             return empty();
 
-        var requested = template.getStacking();
         var values = new ArrayList<Value<RelicStacks.Entry>>();
         var groupTemplate = template;
 
         for (var entry : copies) {
             var candidate = entry.ability().getStatData(id);
             var candidateTemplate = candidate.getTemplate();
-            var rule = candidateTemplate.getStacking();
 
-            if (rule.getType() != requested.getType() || rule.getNeutralValue() != requested.getNeutralValue()
-                    || candidateTemplate.isLowerBetter() != template.isLowerBetter()
-                    || (candidateTemplate.getRounding() == null) != (template.getRounding() == null))
+            if (!template.canStackWith(candidateTemplate))
                 continue;
 
             if (values.isEmpty())
@@ -87,7 +123,7 @@ public final class StatStacking<T> {
         var allocated = 0D;
 
         for (var value : sorted) {
-            var position = counts.merge(value.stack().getItem(), 1, Integer::sum);
+            var position = stacking.getGroup() == null ? counts.merge(value.stack().getItem(), 1, Integer::sum) : entries.size() + 1;
             var efficiency = Math.scalb(1D, 1 - position);
             var contribution = weightedValue(value.value(), efficiency, stacking.getNeutralValue());
 
@@ -110,6 +146,14 @@ public final class StatStacking<T> {
 
     public List<Entry<T>> entries() {
         return entries;
+    }
+
+    public Optional<Entry<T>> entry(AbilityStatData stat) {
+        var ability = stat.getAbilityData();
+        var stack = ability.getAbilitiesData().getRelicData().getStack();
+
+        return entries.stream().filter(entry -> entry.stack() == stack && entry.source() instanceof RelicStacks.Entry source
+                && source.ability().getId().equals(ability.getId()) && (source.statId() == null || source.statId().equals(stat.getId()))).findFirst();
     }
 
     public OptionalDouble efficiency(ItemStack stack) {

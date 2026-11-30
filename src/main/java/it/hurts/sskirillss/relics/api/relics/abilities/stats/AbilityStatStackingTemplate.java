@@ -4,7 +4,9 @@ import it.hurts.sskirillss.relics.api.relics.data.AbilityData;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Data;
+import net.minecraft.resources.ResourceLocation;
 
+import javax.annotation.Nullable;
 import java.util.function.DoubleBinaryOperator;
 import java.util.function.Predicate;
 
@@ -14,6 +16,8 @@ public class AbilityStatStackingTemplate {
     public static final AbilityStatStackingTemplate EMPTY = builder(StatStackingType.UNDEFINED).build();
 
     private final StatStackingType type;
+    @Nullable
+    private final ResourceLocation group;
     private final double neutralValue;
     private final DoubleBinaryOperator reducer;
     private final Predicate<AbilityData> condition;
@@ -27,17 +31,28 @@ public class AbilityStatStackingTemplate {
     }
 
     public Builder toBuilder() {
-        return builder(type).neutralValue(neutralValue).reducer(reducer).condition(condition);
+        return builder(type).group(group).neutralValue(neutralValue).reducer(reducer).condition(condition);
     }
 
     public static class Builder {
         private final StatStackingType type;
+        private ResourceLocation group;
         private double neutralValue;
         private DoubleBinaryOperator reducer;
         private Predicate<AbilityData> condition = ability -> true;
 
         private Builder(StatStackingType type) {
             this.type = type;
+        }
+
+        public Builder group(@Nullable ResourceLocation group) {
+            this.group = group;
+
+            return this;
+        }
+
+        public Builder group(String modId, String abilityId, String statId) {
+            return group(ResourceLocation.fromNamespaceAndPath(modId, abilityId + "/" + statId));
         }
 
         public Builder neutralValue(double neutralValue) {
@@ -59,7 +74,7 @@ public class AbilityStatStackingTemplate {
         }
 
         public AbilityStatStackingTemplate build() {
-            return new AbilityStatStackingTemplate(type, neutralValue, reducer, condition);
+            return new AbilityStatStackingTemplate(type, group, neutralValue, reducer, condition);
         }
     }
 }

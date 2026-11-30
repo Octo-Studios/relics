@@ -13,6 +13,7 @@ import lombok.AllArgsConstructor;
 import lombok.Data;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.DoubleUnaryOperator;
 import java.util.function.Function;
 
@@ -32,6 +33,12 @@ public class AbilityStatTemplate {
     public boolean isLowerBetter() {
         return targetValue.getTargetValue() < initialValue.getMaxValue()
                 || targetValue.getTargetValue() == initialValue.getMaxValue() && initialValue.getMaxValue() < initialValue.getMinValue();
+    }
+
+    public boolean canStackWith(AbilityStatTemplate other) {
+        return stacking.getType() == other.stacking.getType() && stacking.getNeutralValue() == other.stacking.getNeutralValue()
+                && Objects.equals(stacking.getGroup(), other.stacking.getGroup()) && isLowerBetter() == other.isLowerBetter()
+                && (rounding == null) == (other.rounding == null);
     }
 
     public double resolveValue(double value) {

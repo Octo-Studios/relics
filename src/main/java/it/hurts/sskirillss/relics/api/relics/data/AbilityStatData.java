@@ -4,10 +4,13 @@ import it.hurts.sskirillss.relics.api.relic_containers.RelicContainer;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatComponent;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
+import it.hurts.sskirillss.relics.items.relics.base.data.RelicStorage;
 import it.hurts.sskirillss.relics.utils.MathUtils;
 import it.hurts.sskirillss.relics.utils.RelicStacks;
 import net.minecraft.util.Mth;
+import net.minecraft.world.item.Item;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -206,8 +209,29 @@ public class AbilityStatData {
         return StatStacking.of(this);
     }
 
+    public List<Item> getStackingPartners() {
+        var template = getTemplate();
+
+        if (template == null || template.getStacking().getGroup() == null || !template.getStacking().getType().ranksCopiesByStat())
+            return List.of();
+
+        var currentItem = abilityData.getAbilitiesData().getRelicData().getStack().getItem();
+        var partners = new ArrayList<Item>();
+
+        for (var entry : RelicStorage.RELIC_TEMPLATES.entrySet()) {
+            if (!(entry.getKey() instanceof Item item) || item == currentItem)
+                continue;
+
+            if (entry.getValue().getAbilities().getAbilities().values().stream()
+                    .flatMap(ability -> ability.getStats().values().stream()).anyMatch(template::canStackWith))
+                partners.add(item);
+        }
+
+        return partners;
+    }
+
     public OptionalDouble getActiveStackingEfficiency() {
-        return getStacking().efficiency(abilityData.getAbilitiesData().getRelicData().getStack());
+        return getStacking().entry(this).stream().mapToDouble(StatStacking.Entry::efficiency).findFirst();
     }
 
     public double getStackingEfficiency() {
@@ -224,6 +248,6 @@ public class AbilityStatData {
         if (!stacking.getType().ranksCopiesByStat())
             return isAvailable() ? getValue() : stacking.getNeutralValue();
 
-        return getStacking().contribution(abilityData.getAbilitiesData().getRelicData().getStack()).orElse(stacking.getNeutralValue());
+        return getStacking().entry(this).map(StatStacking.Entry::contribution).orElse(stacking.getNeutralValue());
     }
 }

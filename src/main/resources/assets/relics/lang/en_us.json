@@ -87,6 +87,7 @@
   "relics.description.researching.relic.experience.extra_info": "Gained by using relic abilities for their intended purpose (more details can be found in the experience sources section). When maximum experience is reached, the relic gains 1 level, making all its unlocked abilities stronger.",
 
   "relics.description.ability.stat.stacking": "Stacking Type:",
+  "relics.description.ability.stat.stacking_group": "Stacking Group:",
   "relics.description.ability.stat.stacking.detail": "%1$s - %2$s",
   "relics.description.ability.stat.efficiency": "Efficiency:",
   "relics.description.ability.stat.efficiency.description": "Available copies of the same relic are compared by this stat. The best gets 100%% efficiency, the second gets 50%%, and the third gets 25%%. Each subsequent copy gets half the efficiency of the previous one.",
