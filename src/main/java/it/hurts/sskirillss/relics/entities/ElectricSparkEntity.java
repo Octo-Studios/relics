@@ -101,7 +101,8 @@ public class ElectricSparkEntity extends ThrowableProjectile implements ITargeta
 
     public List<LivingEntity> locateNearestTargets() {
         return EntityUtils.gatherPotentialTargets(this, LivingEntity.class, this.getDistance())
-                .filter(entity -> (lastTarget == null || !lastTarget.getStringUUID().equals(entity.getStringUUID()))
+                .filter(entity -> !this.ownedBy(entity)
+                        && (lastTarget == null || !lastTarget.getStringUUID().equals(entity.getStringUUID()))
                         && TargetingUtils.canHarm(this.getOwner(), entity, this.getStack(), "shock")
                         && !this.blacklistedTargets.contains(entity.getStringUUID())
                         && !this.bouncedTargets.contains(entity.getStringUUID()))
@@ -117,7 +118,7 @@ public class ElectricSparkEntity extends ThrowableProjectile implements ITargeta
         var distance = this.getDistance();
 
         if (currentTarget != null) {
-            if (this.position().distanceTo(currentTarget.position()) >= distance || currentTarget.isDeadOrDying())
+            if (this.ownedBy(currentTarget) || this.position().distanceTo(currentTarget.position()) >= distance || currentTarget.isDeadOrDying())
                 currentTarget = null;
         } else if (!level.isClientSide()) {
             var selectedTarget = (LivingEntity) null;
