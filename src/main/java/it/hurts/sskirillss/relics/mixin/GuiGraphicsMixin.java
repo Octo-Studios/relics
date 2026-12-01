@@ -8,6 +8,7 @@ import com.mojang.math.Axis;
 import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.events.utility.TooltipDisplayEvent;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.init.RelicsConfigs;
 import it.hurts.sskirillss.relics.init.RelicsRelicStyles;
 import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
@@ -74,7 +75,7 @@ public class GuiGraphicsMixin {
         for (var ability : relicData.getTemplate().getAbilities().getAbilities().values()) {
             var abilityData = relicData.getAbilitiesData().getAbilityData(ability.getId());
 
-            if (abilityData.mayResearch() || abilityData.mayUnlock()) {
+            if (RelicsConfigs.RELICS_CONFIG.isEnabledFloatingMagnifyingGlass() && (abilityData.mayResearch() || abilityData.mayUnlock())) {
                 poseStack.pushPose();
 
                 poseStack.translate(x + 9, y + 9, 200);
