@@ -523,9 +523,6 @@ public class GlitchyMantleItem extends WearableRelicItem {
 
                 if (attacker != null && attacker != player) {
                     for (var entry : RelicStacks.forStat(player, RelicsItems.GLITCHY_MANTLE.get(), "distortion", "miss_chance")) {
-                        if (!TargetingUtils.canHarm(player, attacker, entry.stack(), "distortion"))
-                            continue;
-
                         if (player.getRandom().nextDouble() >= entry.stat("miss_chance"))
                             continue;
 
@@ -536,7 +533,7 @@ public class GlitchyMantleItem extends WearableRelicItem {
                         entry.addMetric("misses", 1);
                         entry.addExperience("miss", 1);
 
-                        if (entry.rank("disorientation")) {
+                        if (entry.rank("disorientation") && TargetingUtils.canHarm(player, attacker, entry.stack(), "distortion")) {
                             var rotation = attacker.getRandom().nextFloat() * 360F;
 
                             if (attacker instanceof ServerPlayer serverAttacker)
