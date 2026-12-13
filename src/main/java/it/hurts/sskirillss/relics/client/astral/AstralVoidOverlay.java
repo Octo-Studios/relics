@@ -14,18 +14,22 @@ public class AstralVoidOverlay {
     private static final Minecraft MC = Minecraft.getInstance();
 
     public static void render() {
-        var coverage = AstralSpace.getCoverage();
+        var window = MC.getWindow();
+
+        render(AstralSceneBuffer.getTexture(), AstralSpace.getCoverage(), (float) window.getWidth() / window.getHeight(), AstralSpace.getPalette(), new Matrix4f());
+    }
+
+    static void render(int texture, float coverage, float aspect, AstralPalette palette, Matrix4f projection) {
         var shader = RelicsCoreShaders.ASTRAL_VOID_SHADER;
 
-        if (coverage <= 0.001F || shader == null || AstralSceneBuffer.getTexture() == 0)
+        if (coverage <= 0.001F || shader == null || texture == 0)
             return;
 
-        var window = MC.getWindow();
         var oldProjection = RenderSystem.getProjectionMatrix();
         var oldSorting = RenderSystem.getVertexSorting();
         var modelView = RenderSystem.getModelViewStack();
 
-        RenderSystem.setProjectionMatrix(new Matrix4f(), VertexSorting.ORTHOGRAPHIC_Z);
+        RenderSystem.setProjectionMatrix(projection, VertexSorting.ORTHOGRAPHIC_Z);
 
         modelView.pushMatrix();
         modelView.identity();
@@ -36,13 +40,13 @@ public class AstralVoidOverlay {
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
         RenderSystem.setShader(() -> shader);
-        RenderSystem.setShaderTexture(0, AstralSceneBuffer.getTexture());
+        RenderSystem.setShaderTexture(0, texture);
 
         shader.safeGetUniform("Coverage").set(coverage);
         shader.safeGetUniform("Time").set(AstralSpace.getTime());
-        shader.safeGetUniform("Aspect").set((float) window.getWidth() / window.getHeight());
+        shader.safeGetUniform("Aspect").set(aspect);
 
-        AstralSpace.getPalette().applyRim(shader);
+        palette.applyRim(shader);
 
         var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
 

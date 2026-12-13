@@ -17,7 +17,7 @@ public class AstralDomeRenderer {
     private static final int BASE_RINGS = 9;
     private static final int BASE_MERIDIANS = 16;
 
-    public static void render(Matrix4f view, float time, Vec3 camera, float hurtIntensity) {
+    public static void render(Matrix4f view, float time, Vec3 camera, float hurtIntensity, float radius, AstralPalette palette) {
         var shader = RelicsCoreShaders.ASTRAL_NEBULA_SHADER;
 
         if (shader == null)
@@ -31,7 +31,6 @@ public class AstralDomeRenderer {
         RenderSystem.applyModelViewMatrix();
         RenderSystem.setShader(() -> shader);
 
-        var radius = (float) AstralSpace.getRadius();
         var density = radius / AstralSatchelItem.DEFAULT_RADIUS;
         var rings = Mth.clamp((int) Math.round(BASE_RINGS * density), 5, 41) | 1;
         var meridians = Mth.clamp((int) Math.round(BASE_MERIDIANS * density), 8, 64);
@@ -42,7 +41,7 @@ public class AstralDomeRenderer {
         shader.safeGetUniform("Offset").set((float) camera.x, (float) camera.y, (float) camera.z);
         shader.safeGetUniform("HurtIntensity").set(hurtIntensity);
 
-        AstralSpace.getPalette().applyDome(shader);
+        palette.applyDome(shader);
 
         var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION);
         var stacks = 14;

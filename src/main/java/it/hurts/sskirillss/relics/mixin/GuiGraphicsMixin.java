@@ -8,6 +8,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.events.utility.TooltipDisplayEvent;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.client.astral.AstralStorageOverlay;
 import it.hurts.sskirillss.relics.client.renderer.items.RelicAuraRenderer;
 import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
@@ -100,12 +101,14 @@ public class GuiGraphicsMixin {
 
     @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;scale(FFF)V"))
     public void renderItem(LivingEntity entity, Level level, ItemStack stack, int x, int y, int seed, int guiOffset, CallbackInfo ci, @Local BakedModel model) {
+        var graphics = (GuiGraphics) (Object) this;
         var player = Minecraft.getInstance().player;
+
+        AstralStorageOverlay.animatePickup(graphics, stack);
 
         if (player == null || !(stack.getItem() instanceof IRelicItem relic))
             return;
 
-        RelicAuraRenderer.render((GuiGraphics) (Object) this, player, stack, model, relic.getRelicData(player, stack).isVisuallyFlawless());
+        RelicAuraRenderer.render(graphics, player, stack, model, relic.getRelicData(player, stack).isVisuallyFlawless());
     }
 }
-

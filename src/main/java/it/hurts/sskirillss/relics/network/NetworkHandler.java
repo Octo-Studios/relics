@@ -17,6 +17,7 @@ import it.hurts.sskirillss.relics.network.packets.abilities.C2SSwitchSynergyMode
 import it.hurts.sskirillss.relics.network.packets.description.relic.C2SChangeRelicOptionFlawlessVisual;
 import it.hurts.sskirillss.relics.network.packets.description.synergy.C2SChangeSynergyMode;
 import it.hurts.sskirillss.relics.network.packets.description.synergy.C2SChangeSynergyRankModifier;
+import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SManageAstralSatchel;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SMergeAstralSatchelItems;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SPushAstralSatchelItem;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstralSatchelAim;
@@ -113,6 +114,7 @@ public class NetworkHandler {
         // === ASTRAL SATCHEL ===
         registrar.playToServer(C2SSetAstralSatchelActive.TYPE, C2SSetAstralSatchelActive.STREAM_CODEC, C2SSetAstralSatchelActive::handle);
         registrar.playToServer(C2SWithdrawAstralSatchelItem.TYPE, C2SWithdrawAstralSatchelItem.STREAM_CODEC, C2SWithdrawAstralSatchelItem::handle);
+        registrar.playToServer(C2SManageAstralSatchel.TYPE, C2SManageAstralSatchel.STREAM_CODEC, C2SManageAstralSatchel::handle);
         registrar.playToServer(C2SSyncAstralSatchelCamera.TYPE, C2SSyncAstralSatchelCamera.STREAM_CODEC, C2SSyncAstralSatchelCamera::handle);
         registrar.playToServer(C2SPushAstralSatchelItem.TYPE, C2SPushAstralSatchelItem.STREAM_CODEC, C2SPushAstralSatchelItem::handle);
         registrar.playToServer(C2SMergeAstralSatchelItems.TYPE, C2SMergeAstralSatchelItems.STREAM_CODEC, C2SMergeAstralSatchelItems::handle);

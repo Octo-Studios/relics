@@ -118,7 +118,7 @@ public class AstralSpaceRenderer {
 
         var hurtIntensity = MC.player.hurtTime > 0 ? (MC.player.hurtTime - partialTick) / MC.player.hurtDuration : 0F;
 
-        AstralDomeRenderer.render(view, time, camera, hurtIntensity);
+        AstralDomeRenderer.render(view, time, camera, hurtIntensity, (float) AstralSpace.getRadius(), palette);
 
         var right = new Vector3f(view.m00(), view.m10(), view.m20());
         var up = new Vector3f(view.m01(), view.m11(), view.m21());
@@ -327,7 +327,7 @@ public class AstralSpaceRenderer {
         }
     }
 
-    private static int getGlowColor(ItemStack stack, BakedModel model) {
+    static int getGlowColor(ItemStack stack, BakedModel model) {
         var color = FastColor.ARGB32.multiply(BigRelicCardWidget.getItemColor(model), MC.getItemColors().getColor(stack, 0));
         var red = FastColor.ARGB32.red(color);
         var green = FastColor.ARGB32.green(color);

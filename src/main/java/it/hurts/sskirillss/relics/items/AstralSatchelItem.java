@@ -23,6 +23,7 @@ import it.hurts.sskirillss.relics.init.RelicsScalingModels;
 import it.hurts.sskirillss.relics.items.relics.base.RelicItem;
 import it.hurts.sskirillss.relics.items.relics.base.data.leveling.LevelingTemplate;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
+import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SManageAstralSatchel.Action;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelInventoryFull;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelMotion;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CCloseAstralSatchel;
@@ -103,6 +104,12 @@ public class AstralSatchelItem extends RelicItem {
                                         .targetValue(RelicsScalingModels.ADDITIVE.get(), 30D)
                                         .formatValue(value -> MathUtils.round(value, 1))
                                         .build())
+                                .stat(AbilityStatTemplate.builder("window_scale")
+                                        .stacking(StatStackingType.PARALLEL)
+                                        .initialValue(1D, 1D)
+                                        .targetValue(RelicsScalingModels.ADDITIVE.get(), 1.5D)
+                                        .formatValue(value -> (int) MathUtils.round(value * 100, 0))
+                                        .build())
                                 .experienceSources(ExperienceSourcesTemplate.builder()
                                         .source("storing")
                                         .build())
@@ -152,6 +159,13 @@ public class AstralSatchelItem extends RelicItem {
 
     public static boolean canUse(Player player, ItemStack stack) {
         return stack.getItem() instanceof AstralSatchelItem relic && getCooldown(stack) == 0 && relic.getAbility(player, stack).isAvailable();
+    }
+
+    public static boolean canManage(Player player, Slot slot) {
+        if (slot == null || slot.container != player.getInventory() || !(slot.getItem().getItem() instanceof AstralSatchelItem relic))
+            return false;
+
+        return !isActive(player) && getCooldown(slot.getItem()) == 0 && relic.isRankModifierEnabled(player, slot.getItem(), "storage_management");
     }
 
     private static int getCooldown(ItemStack stack) {
@@ -513,6 +527,142 @@ public class AstralSatchelItem extends RelicItem {
         return merged.isEmpty() ? entries : List.copyOf(remaining.values());
     }
 
+    private static Vec3 storagePosition(Player player, ItemStack satchel, float u, float v, double z) {
+        var radius = ((AstralSatchelItem) satchel.getItem()).getRadius(player, satchel) - 1D;
+
+        var x = Mth.clamp(u, -1D, 1D);
+        var y = Mth.clamp(v, -1D, 1D);
+
+        var depth = radius * Math.sqrt((1D - x * x) * (1D - y * y));
+
+        return new Vec3(radius * x * Math.sqrt(1D - y * y / 2D), radius * y * Math.sqrt(1D - x * x / 2D), Mth.clamp(z, -depth, depth));
+    }
+
+    public static void move(Player player, ItemStack satchel, UUID id, UUID target, Set<Slot> slots, boolean split, float x, float y) {
+        var contents = getEntries(satchel);
+        var index = indexOf(contents, id);
+
+        if (index < 0)
+            return;
+
+        var entry = contents.get(index);
+        var stack = entry.stack();
+
+        if (!slots.isEmpty()) {
+            var moved = 0;
+
+            for (var slot : slots) {
+                var count = Math.min(entry.amount() - moved, entry.distributionCount(slot, slots.size(), split));
+
+                if (count > 0)
+                    moved += count - slot.safeInsert(stack.copyWithCount(count)).getCount();
+            }
+
+            if (moved > 0)
+                finishWithdrawal(player, satchel, new ArrayList<>(contents), index, moved);
+
+            return;
+        }
+
+        var entries = new ArrayList<>(contents);
+        var limit = stack.getMaxStackSize();
+        var count = split ? (entry.amount() > limit ? limit : 1) : entry.amount();
+
+        entries.remove(index);
+
+        var destination = target == null ? -1 : indexOf(entries, target);
+
+        if (destination >= 0 && ItemStack.isSameItemSameComponents(stack, entries.get(destination).stack())) {
+            var other = entries.get(destination);
+
+            count = Math.min(count, getStackLimit(player, satchel, stack) - other.amount());
+
+            if (count <= 0)
+                return;
+
+            entries.set(destination, other.withAmount(other.amount() + count));
+        } else {
+            var position = storagePosition(player, satchel, x, y, entry.position().z);
+
+            entries.add(count == entry.amount() ? entry.withPosition(position) : Entry.create(stack, position, count));
+        }
+
+        if (count < entry.amount())
+            entries.add(index, entry.withAmount(entry.amount() - count));
+
+        if (entries.size() <= contents.size() || canStoreEntries(player, entries))
+            setEntries(satchel, entries);
+    }
+
+    public static void store(Player player, ItemStack satchel, Slot source, UUID target, boolean single, float x, float y) {
+        if (source != null && (source.container != player.getInventory() || !source.mayPickup(player)))
+            return;
+
+        var stack = source == null ? player.containerMenu.getCarried() : source.getItem();
+
+        if (stack.isEmpty() || stack.getItem() instanceof AstralSatchelItem)
+            return;
+
+        var limit = getStackLimit(player, satchel, stack);
+        var count = single ? 1 : Math.min(stack.getCount(), limit);
+        var entries = new ArrayList<>(getEntries(satchel));
+
+        var pickup = getState(player).pickup;
+        var returning = pickup != null && pickup.satchel == satchel && pickup.carried == stack
+                && count == stack.getCount() && count == pickup.entry.amount();
+
+        var position = storagePosition(player, satchel, x, y, returning ? pickup.entry.position().z : 0D);
+        var nearestDistanceSqr = source == null ? Mth.square(MERGE_RANGE) : Double.POSITIVE_INFINITY;
+        var index = -1;
+
+        for (var i = 0; i < entries.size(); i++) {
+            var entry = entries.get(i);
+
+            if (!ItemStack.isSameItemSameComponents(entry.stack(), stack))
+                continue;
+
+            if (entry.id().equals(target)) {
+                index = i;
+
+                break;
+            }
+
+            var distanceSqr = position.distanceToSqr(entry.position());
+
+            if (distanceSqr <= nearestDistanceSqr && count <= limit - entry.amount()) {
+                nearestDistanceSqr = distanceSqr;
+                index = i;
+            }
+        }
+
+        if (index >= 0) {
+            var entry = entries.get(index);
+
+            count = Math.min(count, limit - entry.amount());
+
+            if (count <= 0)
+                return;
+
+            entries.set(index, entry.withAmount(entry.amount() + count));
+        } else if (returning)
+            entries.add(new Entry(pickup.entry.id(), stack, position, count));
+        else
+            entries.add(Entry.create(stack, position, count));
+
+        if (!canStoreEntries(player, entries))
+            return;
+
+        if (source == null)
+            stack.shrink(count);
+        else if (source.safeTake(count, count, player).isEmpty())
+            return;
+
+        setEntries(satchel, entries);
+
+        if (!returning)
+            reward(player, satchel, (AstralSatchelItem) satchel.getItem(), count);
+    }
+
     public static boolean deposit(Player player, ItemStack stack) {
         var satchel = find(player);
 
@@ -573,7 +723,7 @@ public class AstralSatchelItem extends RelicItem {
     public static void withdraw(Player player, UUID id, int amount) {
         var satchel = find(player);
 
-        if (!isActive(player) || !(satchel.getItem() instanceof AstralSatchelItem relic))
+        if (!isActive(player) || !(satchel.getItem() instanceof AstralSatchelItem))
             return;
 
         var entries = new ArrayList<>(getEntries(satchel));
@@ -582,6 +732,147 @@ public class AstralSatchelItem extends RelicItem {
         if (index < 0 || !isReachable(player, entries.get(index)))
             return;
 
+        withdrawToInventory(player, satchel, entries, index, amount);
+    }
+
+    public static void collect(Player player, ItemStack satchel, UUID id) {
+        var entries = new ArrayList<>(getEntries(satchel));
+        var carried = player.containerMenu.getCarried();
+        var state = getState(player);
+        var pickup = state.pickup;
+        var unlimited = hasInfiniteStacks(player, satchel);
+        var index = indexOf(entries, id);
+
+        if (carried.isEmpty()) {
+            if (!unlimited || index < 0)
+                return;
+        } else if (index >= 0 || pickup == null || pickup.satchel != satchel || pickup.carried != carried
+                || !pickup.entry.id().equals(id) || pickup.entry.amount() != carried.getCount()
+                || !ItemStack.isSameItemSameComponents(pickup.entry.stack(), carried))
+            return;
+
+        var source = carried.isEmpty() ? entries.remove(index) : pickup.entry;
+        var limit = getStackLimit(source.stack(), unlimited);
+        var total = source.amount();
+
+        for (var pass = 0; pass < 2 && total < limit; pass++) {
+            for (var i = entries.size() - 1; i >= 0 && total < limit; i--) {
+                var entry = entries.get(i);
+
+                if ((pass == 0 && entry.amount() >= limit) || !ItemStack.isSameItemSameComponents(entry.stack(), source.stack()))
+                    continue;
+
+                var count = Math.min(entry.amount(), limit - total);
+
+                shrinkEntry(entries, i, count);
+
+                total += count;
+            }
+        }
+
+        if (unlimited) {
+            entries.add(source.withAmount(total));
+
+            if (carried.isEmpty() || canStoreEntries(player, entries)) {
+                setEntries(satchel, entries);
+
+                player.containerMenu.setCarried(ItemStack.EMPTY);
+                state.pickup = null;
+            }
+        } else if (total > source.amount()) {
+            carried.setCount(total);
+            state.pickup = new Pickup(satchel, carried, source.withAmount(total));
+
+            setEntries(satchel, entries);
+            recordWithdrawal(player, satchel, total - source.amount());
+        }
+    }
+
+    public static void swap(Player player, ItemStack satchel, UUID id, int button, float x, float y) {
+        if (!Inventory.isHotbarSlot(button) && button != Inventory.SLOT_OFFHAND)
+            return;
+
+        var inventory = player.getInventory();
+        var other = inventory.getItem(button);
+
+        if (other.getItem() instanceof AstralSatchelItem || other.getCount() > other.getMaxStackSize())
+            return;
+
+        var entries = new ArrayList<>(getEntries(satchel));
+        var index = indexOf(entries, id);
+
+        if (index < 0)
+            return;
+
+        var entry = entries.get(index);
+        var count = Math.min(entry.amount(), entry.stack().getMaxStackSize());
+
+        if (ItemStack.isSameItemSameComponents(entry.stack(), other)) {
+            if (count == other.getCount())
+                return;
+
+            entries.set(index, entry.withAmount(entry.amount() - count + other.getCount()));
+        } else {
+            shrinkEntry(entries, index, count);
+
+            if (!other.isEmpty()) {
+                var position = count == entry.amount() ? entry.position() : storagePosition(player, satchel, x, y, 0D);
+
+                entries.add(Entry.create(other, position, other.getCount()));
+
+                if (!canStoreEntries(player, entries))
+                    return;
+            }
+        }
+
+        inventory.setItem(button, entry.stack().copyWithCount(count));
+
+        setEntries(satchel, entries);
+        recordWithdrawal(player, satchel, count);
+    }
+
+    public static void take(Player player, ItemStack satchel, UUID id, Action action) {
+        var contents = getEntries(satchel);
+        var index = indexOf(contents, id);
+
+        if (index < 0)
+            return;
+
+        var entry = contents.get(index);
+
+        if (action == Action.CLONE) {
+            if (player.hasInfiniteMaterials())
+                player.containerMenu.setCarried(entry.stack().copyWithCount(entry.stack().getMaxStackSize()));
+
+            return;
+        }
+
+        var entries = new ArrayList<>(contents);
+
+        if (action == Action.QUICK_MOVE) {
+            withdrawToInventory(player, satchel, entries, index, 0);
+
+            return;
+        }
+
+        var count = action == Action.PICKUP_ONE || action == Action.THROW_ONE ? 1 : Math.min(entry.amount(), entry.stack().getMaxStackSize());
+        var stack = entry.stack().copyWithCount(count);
+
+        if (action == Action.THROW_ONE || action == Action.THROW_STACK) {
+            if (player.drop(stack, true) != null)
+                finishWithdrawal(player, satchel, entries, index, count);
+
+            return;
+        }
+
+        player.containerMenu.setCarried(stack);
+
+        getState(player).pickup = count == entry.amount() ? new Pickup(satchel, stack, entry) : null;
+
+        finishWithdrawal(player, satchel, entries, index, count);
+    }
+
+    private static void withdrawToInventory(Player player, ItemStack satchel, List<Entry> entries, int index, int amount) {
         var entry = entries.get(index);
         var inventory = player.getInventory();
         var limit = entry.stack().getMaxStackSize();
@@ -611,19 +902,31 @@ public class AstralSatchelItem extends RelicItem {
 
         if (withdrawn <= 0) {
             if (player instanceof ServerPlayer serverPlayer)
-                NetworkHandler.sendToClient(new S2CAstralSatchelInventoryFull(id), serverPlayer);
+                NetworkHandler.sendToClient(new S2CAstralSatchelInventoryFull(entry.id()), serverPlayer);
 
             return;
         }
 
-        if (withdrawn >= entry.amount())
+        finishWithdrawal(player, satchel, entries, index, withdrawn);
+    }
+
+    private static void shrinkEntry(List<Entry> entries, int index, int count) {
+        var entry = entries.get(index);
+
+        if (count >= entry.amount())
             entries.remove(index);
         else
-            entries.set(index, entry.withAmount(entry.amount() - withdrawn));
+            entries.set(index, entry.withAmount(entry.amount() - count));
+    }
 
+    private static void finishWithdrawal(Player player, ItemStack satchel, List<Entry> entries, int index, int withdrawn) {
+        shrinkEntry(entries, index, withdrawn);
         setEntries(satchel, entries);
+        recordWithdrawal(player, satchel, withdrawn);
+    }
 
-        var ability = relic.getAbility(player, satchel);
+    private static void recordWithdrawal(Player player, ItemStack satchel, int withdrawn) {
+        var ability = ((AstralSatchelItem) satchel.getItem()).getAbility(player, satchel);
 
         if (ability.canPlayerUse(player))
             ability.getStatisticData().getMetricData("withdrawn_items").addValue(withdrawn);
@@ -759,8 +1062,13 @@ public class AstralSatchelItem extends RelicItem {
         }
     }
 
+    private record Pickup(ItemStack satchel, ItemStack carried, Entry entry) {
+    }
+
     public static class State {
         private final Map<UUID, Flight> flights = new HashMap<>();
+
+        private Pickup pickup;
         private boolean active;
         private Vec3 camera = Vec3.ZERO;
         private UUID aimed;
@@ -795,6 +1103,13 @@ public class AstralSatchelItem extends RelicItem {
 
         public Entry withAmount(int amount) {
             return new Entry(id, stack, position, amount);
+        }
+
+        public int distributionCount(Slot slot, int slots, boolean single) {
+            if (!slot.mayPlace(stack) || slot.hasItem() && !ItemStack.isSameItemSameComponents(slot.getItem(), stack))
+                return 0;
+
+            return Math.min(single ? 1 : amount / slots, slot.getMaxStackSize(stack) - slot.getItem().getCount());
         }
     }
 
@@ -877,11 +1192,15 @@ public class AstralSatchelItem extends RelicItem {
         @SubscribeEvent
         public static void onPlayerTick(PlayerTickEvent.Post event) {
             var player = event.getEntity();
+            var state = getState(player);
 
-            if (!(player instanceof ServerPlayer) || !isActive(player))
+            if (state.pickup != null && state.pickup.carried != player.containerMenu.getCarried())
+                state.pickup = null;
+
+            if (!(player instanceof ServerPlayer) || !state.active)
                 return;
 
-            var flying = !getState(player).flights.isEmpty();
+            var flying = !state.flights.isEmpty();
 
             if (!flying && player.tickCount % 2 != 0)
                 return;

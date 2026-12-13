@@ -13,7 +13,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.item.Item;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -37,7 +36,7 @@ public class TooltipParticles {
     private static final ResourceLocation PIXEL = ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/gui/description/general/particles/pixel.png");
 
     private static final Map<ResourceLocation, NativeImage> FRAMES = new HashMap<>();
-    private static final List<Particle> PARTICLES = new ArrayList<>();
+    private static final Map<ResourceLocation, TooltipParticles> EMITTERS = new HashMap<>();
     private static final RandomSource RANDOM = RandomSource.create();
 
     private static final long SPAWN_INTERVAL = 80L;
@@ -50,22 +49,25 @@ public class TooltipParticles {
     private static final float DISTANCE_MIN = 0.6F;
     private static final float FADE_OUT_START = 0.35F;
 
-    private static Item lastItem = null;
-    private static long lastSpawn = 0L;
-    private static long lastRender = 0L;
+    private final List<Particle> particles = new ArrayList<>();
+
+    private long lastSpawn;
+    private long lastRender;
 
     public static void render(TooltipDisplayEvent event, ResourceLocation frame, int frameOffset) {
         var now = Util.getMillis();
-        var item = event.getStack().getItem();
+
+        EMITTERS.values().removeIf(emitter -> now - emitter.lastRender > 250L);
+        EMITTERS.computeIfAbsent(frame, key -> new TooltipParticles()).draw(event, frame, frameOffset, now);
+    }
+
+    private void draw(TooltipDisplayEvent event, ResourceLocation frame, int frameOffset, long now) {
         var image = FRAMES.computeIfAbsent(frame, TooltipParticles::loadFrame);
         var width = event.getWidth();
         var topColor = event.getBorderStart();
         var bottomColor = event.getBorderEnd();
 
-        if (lastItem != item || now - lastRender > 250L) {
-            PARTICLES.clear();
-
-            lastItem = item;
+        if (lastRender == 0L) {
             lastSpawn = now;
 
             for (var cycle = 0; cycle < (LIFETIME + LIFETIME_RANGE / 2) / SPAWN_INTERVAL; cycle++) {
@@ -86,23 +88,27 @@ public class TooltipParticles {
             var count = getSpawnCount(width);
 
             for (var i = 0; i < count; i++) {
-                PARTICLES.add(create(now, -1F, image, frameOffset, topColor, width));
-                PARTICLES.add(create(now, 1F, image, frameOffset, bottomColor, width));
+                particles.add(create(now, -1F, image, frameOffset, topColor, width));
+                particles.add(create(now, 1F, image, frameOffset, bottomColor, width));
             }
         }
 
-        PARTICLES.removeIf(particle -> now - particle.spawnTime >= particle.lifetime);
+        particles.removeIf(particle -> now - particle.spawnTime >= particle.lifetime);
 
         var poseStack = event.getGraphics().pose();
+
         var x = event.getX();
         var y = event.getY();
+
         var height = event.getHeight();
+
+        var alpha = RenderSystem.getShaderColor()[3];
 
         RenderSystem.disableDepthTest();
         RenderSystem.enableBlend();
         RenderSystem.defaultBlendFunc();
 
-        for (var particle : PARTICLES) {
+        for (var particle : particles) {
             var age = now - particle.spawnTime;
             var progress = age / (float) particle.lifetime;
 
@@ -114,7 +120,7 @@ public class TooltipParticles {
             var posY = (particle.direction < 0F ? y - TOP_EDGE_OFFSET : y + height + BOTTOM_EDGE_OFFSET) + particle.direction * particle.distance * progress;
 
             GUIRenderer.begin(PIXEL, poseStack)
-                    .color(particle.red, particle.green, particle.blue, visibility / (191F / 255F))
+                    .color(particle.red, particle.green, particle.blue, visibility * alpha / (191F / 255F))
                     .anchor(SpriteAnchor.TOP_LEFT)
                     .pos(posX, posY)
                     .end();
@@ -125,6 +131,8 @@ public class TooltipParticles {
     }
 
     static void clearFrameCache() {
+        EMITTERS.clear();
+
         FRAMES.values().forEach(NativeImage::close);
         FRAMES.clear();
     }
@@ -135,12 +143,12 @@ public class TooltipParticles {
         return (int) expected + (RANDOM.nextFloat() < expected - (int) expected ? 1 : 0);
     }
 
-    private static void prewarm(long now, float direction, NativeImage image, int frameOffset, int borderColor, int width) {
+    private void prewarm(long now, float direction, NativeImage image, int frameOffset, int borderColor, int width) {
         var particle = create(now, direction, image, frameOffset, borderColor, width);
 
         particle.spawnTime = now - (long) (RANDOM.nextFloat() * particle.lifetime);
 
-        PARTICLES.add(particle);
+        particles.add(particle);
     }
 
     private static Particle create(long now, float direction, NativeImage image, int frameOffset, int borderColor, int width) {

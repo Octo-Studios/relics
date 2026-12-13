@@ -209,7 +209,7 @@ public class AstralSpace {
     }
 
     public static float getCoverage() {
-        var progress = ease((System.nanoTime() - phaseStart) / 1.0E9F / TRANSITION_DURATION);
+        var progress = ease(Mth.clamp((System.nanoTime() - phaseStart) / 1.0E9F / TRANSITION_DURATION, 0F, 1F));
 
         return switch (phase) {
             case NONE -> 0F;
@@ -218,9 +218,7 @@ public class AstralSpace {
         };
     }
 
-    private static float ease(float value) {
-        var t = Mth.clamp(value, 0F, 1F);
-
+    static float ease(float t) {
         return t * 0.5F + (t * t * (3F - 2F * t)) * 0.5F;
     }
 

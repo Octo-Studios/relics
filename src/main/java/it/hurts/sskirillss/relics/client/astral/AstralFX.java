@@ -178,7 +178,7 @@ public class AstralFX {
         return new Vec3(RANDOM.nextGaussian(), RANDOM.nextGaussian(), RANDOM.nextGaussian()).scale(scale);
     }
 
-    private static Vec3 randomInSphere(double radius) {
+    static Vec3 randomInSphere(double radius) {
         var direction = new Vec3(RANDOM.nextGaussian(), RANDOM.nextGaussian(), RANDOM.nextGaussian());
 
         if (direction.lengthSqr() < 1.0E-6D)

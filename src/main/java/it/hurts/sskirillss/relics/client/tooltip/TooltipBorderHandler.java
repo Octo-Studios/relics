@@ -70,7 +70,9 @@ public class TooltipBorderHandler {
         if (frameTexture == null || starTexture == null)
             return;
 
-        RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
+        var alpha = RenderSystem.getShaderColor()[3];
+
+        RenderSystem.setShaderColor(1F, 1F, 1F, alpha);
         RenderSystem.setShaderTexture(0, frameTexture);
 
         var textureManager = Minecraft.getInstance().getTextureManager();
@@ -85,8 +87,8 @@ public class TooltipBorderHandler {
 
         texture.bind();
 
-        int texWidth = GlStateManager._getTexLevelParameter(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
-        int texHeight = GlStateManager._getTexLevelParameter(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+        var texWidth = GlStateManager._getTexLevelParameter(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+        var texHeight = GlStateManager._getTexLevelParameter(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
 
         if (texHeight == 16 || texWidth == 16)
             return;
@@ -127,18 +129,18 @@ public class TooltipBorderHandler {
         var quality = relic.getRelicData(player, stack).calculateQuality();
         var glintCenter = -GLINT_WIDTH + (Util.getMillis() % GLINT_PERIOD) / (float) GLINT_PERIOD / GLINT_ACTIVE * (quality * 3F + 2F * GLINT_WIDTH);
 
-        for (int i = 1; i < quality + 1; i++) {
+        for (var i = 1; i < quality + 1; i++) {
             var isAliquot = i % 2 == 1;
 
             var glint = Mth.clamp(1F - Math.abs(xOff + (isAliquot ? 1.5F : 1F) - glintCenter) / GLINT_WIDTH, 0F, 1F) * GLINT_STRENGTH;
 
             var color = (float) (1F + Math.sin(player.tickCount * i * 0.05F) * 0.1F) + glint;
 
-            RenderSystem.setShaderColor(color, color, color, 1F);
+            RenderSystem.setShaderColor(color, color, color, alpha);
 
             graphics.blit(starTexture, x + width / 2 - 14 + xOff, y - 10, (isAliquot ? 0 : 3), 0, isAliquot ? 3 : 2, 5, 5, 5);
 
-            RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
+            RenderSystem.setShaderColor(1F, 1F, 1F, alpha);
 
             xOff += 3;
         }

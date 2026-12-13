@@ -10,7 +10,6 @@ import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.EventPriority;
@@ -38,10 +37,11 @@ public class AstralTooltip {
     private static Vec3 camera;
     private static UUID aimed;
     private static Label target;
-    private static ItemStack renderingStack;
+    private static AstralSatchelItem.Entry renderingEntry;
     private static float focusedAt;
     private static UUID rejected;
     private static float rejectedUntil;
+
     private static String language;
     private static NumberFormat exactNumbers;
     private static NumberFormat compactNumbers;
@@ -72,6 +72,10 @@ public class AstralTooltip {
             focusedAt = time;
         }
 
+        prepareNumbers();
+    }
+
+    static void prepareNumbers() {
         var selected = MC.getLanguageManager().getSelected();
 
         if (!selected.equals(language)) {
@@ -82,6 +86,10 @@ public class AstralTooltip {
             compactNumbers = NumberFormat.getCompactNumberInstance(locale, NumberFormat.Style.SHORT);
             compactNumbers.setMaximumFractionDigits(1);
         }
+    }
+
+    static String formatCount(int amount, boolean focused) {
+        return (focused ? exactNumbers : compactNumbers).format(amount);
     }
 
     public static void add(AstralSatchelItem.Entry entry, float x, float y, float radius, float opacity) {
@@ -115,10 +123,12 @@ public class AstralTooltip {
             var scale = Mth.clamp(radius / (2F * MC.font.lineHeight), 0.75F, 1.25F);
 
             if (entry.amount() > 1) {
-                var text = compactNumbers.format(entry.amount());
+                var text = formatCount(entry.amount(), label == target);
                 var width = MC.font.width(text) * scale;
+
                 var x = label.x() + radius * 0.9F - width;
                 var y = label.y() + radius * 0.9F - MC.font.lineHeight * scale;
+
                 var bounds = new ScreenRectangle(Math.round(x) - 1, Math.round(y) - 1, Mth.ceil(width) + 2, Mth.ceil(MC.font.lineHeight * scale) + 2);
 
                 if (label == target || occupied.stream().noneMatch(bounds::overlaps)) {
@@ -154,7 +164,7 @@ public class AstralTooltip {
         graphics.flush();
     }
 
-    private static void drawCount(GuiGraphics graphics, String text, float x, float y, float scale, int color, float opacity) {
+    static void drawCount(GuiGraphics graphics, String text, float x, float y, float scale, int color, float opacity) {
         var alpha = (int) (opacity * 255F);
 
         if (alpha < 4)
@@ -175,36 +185,46 @@ public class AstralTooltip {
         if (!AstralSpace.isRendering() || MC.screen != null || MC.options.hideGui || target == null)
             return;
 
+        render(graphics, target.entry(), 0, 0);
+    }
+
+    static boolean isRenderingEntry() {
+        return renderingEntry != null;
+    }
+
+    static void render(GuiGraphics graphics, AstralSatchelItem.Entry entry, int x, int y) {
         var pose = graphics.pose();
 
         pose.pushPose();
-        renderingStack = target.entry().stack();
+
+        renderingEntry = entry;
 
         try {
-            graphics.renderTooltip(MC.font, renderingStack, 0, 0);
+            graphics.renderTooltip(MC.font, entry.stack(), x, y);
         } finally {
-            renderingStack = null;
+            renderingEntry = null;
+
             pose.popPose();
         }
     }
 
     @SubscribeEvent
     public static void onGatherTooltip(RenderTooltipEvent.GatherComponents event) {
-        if (event.getItemStack() != renderingStack || event.getTooltipElements().isEmpty())
+        if (renderingEntry == null || event.getItemStack() != renderingEntry.stack() || event.getTooltipElements().isEmpty())
+            return;
+
+        if (!renderingEntry.id().equals(rejected) || AstralSpace.getTime() >= rejectedUntil)
             return;
 
         var elements = event.getTooltipElements();
         var index = elements.size() > 1 && elements.get(1).right().isPresent() ? 2 : 1;
-        var line = aimed.equals(rejected) && AstralSpace.getTime() < rejectedUntil
-                ? Component.translatable("relics.message.astral_satchel.inventory_full").withStyle(ChatFormatting.RED)
-                : Component.translatable("relics.message.astral_satchel.amount", exactNumbers.format(target.entry().amount())).withStyle(ChatFormatting.GRAY);
 
-        elements.add(index, Either.left(line));
+        elements.add(index, Either.left(Component.translatable("relics.message.astral_satchel.inventory_full").withStyle(ChatFormatting.RED)));
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onTooltipPre(RenderTooltipEvent.Pre event) {
-        if (event.getItemStack() != renderingStack)
+        if (MC.screen != null || renderingEntry == null || event.getItemStack() != renderingEntry.stack())
             return;
 
         var progress = Mth.clamp((AstralSpace.getTime() - focusedAt) / APPEAR_DURATION, 0F, 1F);

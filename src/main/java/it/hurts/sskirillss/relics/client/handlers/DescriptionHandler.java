@@ -1,6 +1,7 @@
 package it.hurts.sskirillss.relics.client.handlers;
 
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.client.astral.AstralStorageOverlay;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
 import it.hurts.sskirillss.relics.client.screen.description.relic.RelicDescriptionScreen;
 import it.hurts.sskirillss.relics.init.RelicsHotkeys;
@@ -50,7 +51,7 @@ public class DescriptionHandler {
         if (!(MC.screen instanceof AbstractContainerScreen<? extends AbstractContainerMenu> screen))
             return;
 
-        var hoveredSlot = screen.getSlotUnderMouse();
+        var hoveredSlot = AstralStorageOverlay.isMouseOver() ? null : screen.getSlotUnderMouse();
 
         if (hoveredSlot instanceof CreativeModeInventoryScreen.SlotWrapper wrapper)
             hoveredSlot = wrapper.target;
@@ -146,12 +147,4 @@ public class DescriptionHandler {
 
         return component;
     }
-
-//    @SubscribeEvent
-//    public static void onTooltipDisplay(TooltipDisplayEvent event) {
-//        if (!(event.getStack().getItem() instanceof IRelicItem))
-//            return;
-//
-//        width = event.getWidth();
-//    }
 }

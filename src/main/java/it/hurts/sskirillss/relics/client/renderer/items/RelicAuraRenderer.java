@@ -21,6 +21,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.awt.Color;
 import java.util.Arrays;
@@ -72,7 +73,11 @@ public class RelicAuraRenderer {
         shader.safeGetUniform("LayerCount").set(colors.size());
         shader.safeGetUniform("Flawless").set(flawless ? 1 : 0);
 
-        var pose = new Matrix4f(graphics.pose().last().pose()).translateLocal(0F, 0F, -16F);
+        var pose = new Matrix4f(graphics.pose().last().pose());
+        var depthScale = Vector3f.length(pose.m20(), pose.m21(), pose.m22());
+
+        pose.translateLocal(0F, 0F, -16F * Math.min(1F, depthScale));
+
         var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
 
         for (var color : colors) {

@@ -18,6 +18,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import org.joml.Matrix4f;
+import org.joml.Vector2f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -54,6 +55,16 @@ public class ConstellationRenderer {
     private static final int STRIDE = findStride(CONSTELLATIONS.size());
 
     public static void render(Matrix4f matrix, double renderTime, StarColors colors, float alpha, boolean astral) {
+        render(matrix, renderTime, colors, alpha, astral, null);
+    }
+
+    public static void renderPreview(double renderTime, StarColors colors, float halfWidth, float halfHeight) {
+        var offset = new Vector2f(halfWidth * SKY_RADIUS * 0.5F, halfHeight * SKY_RADIUS * 0.25F);
+
+        render(new Matrix4f(), renderTime, colors, 1F, true, offset);
+    }
+
+    private static void render(Matrix4f matrix, double renderTime, StarColors colors, float alpha, boolean astral, Vector2f previewOffset) {
         if (CONSTELLATIONS.isEmpty())
             return;
 
@@ -66,7 +77,9 @@ public class ConstellationRenderer {
         var switchProgress = renderTime - switchStep * SWITCH_TICKS;
         var fadeInStart = SWITCH_TICKS - FADE_TICKS;
 
-        for (var slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex++) {
+        var step = previewOffset == null ? 1 : SLOT_COUNT / 2;
+
+        for (var slotIndex = 0; slotIndex < SLOT_COUNT; slotIndex += step) {
             var generation = round + (slotIndex < activeSlot ? 1L : 0L);
             var constellationAlpha = alpha;
             var erase = 0F;
@@ -88,6 +101,14 @@ public class ConstellationRenderer {
             if (constellationAlpha > 0.003F) {
                 var shape = getConstellationShape(slotIndex, generation);
 
+                if (previewOffset != null) {
+                    var side = slotIndex == 0 ? -1F : 1F;
+                    var direction = shape.direction();
+
+                    matrix.translation(side * previewOffset.x, -side * previewOffset.y, 0F)
+                            .lookAlong(direction.x, direction.y, direction.z, 0F, 1F, 0F);
+                }
+
                 renderConstellation(matrix, shape, renderTime, age, erase, colors != null ? colors : shape.color(), constellationAlpha, astral);
             }
         }
@@ -106,18 +127,26 @@ public class ConstellationRenderer {
     }
 
     public static void renderLinks(List<ConstellationLine> lines, double renderTime, StarColors color) {
-        if (lines.isEmpty())
-            return;
+        if (!lines.isEmpty())
+            renderLinks(new Matrix4f(), lines, renderTime, color);
+    }
 
-        var matrix = new Matrix4f();
+    public static void renderGuiLinks(Matrix4f pose, List<ConstellationLine> lines, double renderTime, StarColors color) {
+        if (!lines.isEmpty())
+            renderLinks(new Matrix4f(pose).scale(1F / PIXEL_SIZE), lines, renderTime, color);
+    }
+
+    private static void renderLinks(Matrix4f matrix, List<ConstellationLine> lines, double renderTime, StarColors color) {
         var glow = beginConstellationGlow();
 
         addConstellationLines(glow, matrix, lines, lines.size(), 0F, renderTime, color.primary(), GLOW_ALPHA, true);
+
         AstralSprites.end(glow);
 
         var core = beginConstellationLines();
 
         addConstellationLines(core, matrix, lines, lines.size(), 0F, renderTime, color.secondary(), 0.65F, false);
+
         AstralSprites.end(core);
     }
 
@@ -282,7 +311,7 @@ public class ConstellationRenderer {
             departures[link.to()] = Math.max(departures[link.to()], i + 1);
         }
 
-        return new ConstellationShape(stars, lines, arrivals, departures, constellation.color());
+        return new ConstellationShape(position, stars, lines, arrivals, departures, constellation.color());
     }
 
     private static List<Constellation> collectConstellations() {
@@ -412,8 +441,12 @@ public class ConstellationRenderer {
 
             var line = lines.get(i);
 
-            if (glow)
-                line.from().cross(line.to(), line.side()).normalize();
+            if (glow) {
+                if (line.from().z == 0F && line.to().z == 0F)
+                    line.side().set(line.from().y - line.to().y, line.to().x - line.from().x, 0F).normalize();
+                else
+                    line.from().cross(line.to(), line.side()).normalize();
+            }
 
             addConstellationLine(buffer, matrix, line, start, end, renderTime, tone, alpha, glow);
         }
@@ -470,6 +503,16 @@ public class ConstellationRenderer {
             return new ConstellationLine(from, to, new Vector3f(), run / length, rise / length, steps, pulseOffset);
         }
 
+        public static void addGuiLink(List<ConstellationLine> lines, int x, int y, int toX, int toY, float pulseOffset) {
+            if (x == toX && y == toY)
+                return;
+
+            var from = new Vector3f(x, y, 0F).mul(PIXEL_SIZE);
+            var to = new Vector3f(toX, toY, 0F).mul(PIXEL_SIZE);
+
+            lines.add(create(from, to, to.x - from.x, to.y - from.y, 1F, pulseOffset));
+        }
+
         public static void addLink(List<ConstellationLine> lines, Vector3f from, Vector3f to, float pulseOffset) {
             if (from.z >= 0F || to.z >= 0F)
                 return;
@@ -492,7 +535,7 @@ public class ConstellationRenderer {
         }
     }
 
-    private record ConstellationShape(List<SkyStar> stars, List<ConstellationLine> lines, float[] arrivals, float[] departures, StarColors color) {
+    private record ConstellationShape(Vector3f direction, List<SkyStar> stars, List<ConstellationLine> lines, float[] arrivals, float[] departures, StarColors color) {
         private float reveal(int index, float drawProgress, float eraseProgress) {
             var appeared = Mth.clamp((drawProgress - arrivals[index]) / REVEAL_SPAN + 1F, 0F, 1F);
             var remaining = Mth.clamp((departures[index] - eraseProgress) / REVEAL_SPAN, 0F, 1F);
