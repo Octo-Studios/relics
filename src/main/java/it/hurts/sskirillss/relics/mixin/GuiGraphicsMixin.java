@@ -1,14 +1,14 @@
 package it.hurts.sskirillss.relics.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import com.mojang.blaze3d.systems.RenderSystem;
-import com.mojang.math.Axis;
 import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.events.utility.TooltipDisplayEvent;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
-import it.hurts.sskirillss.relics.init.RelicsRelicStyles;
+import it.hurts.sskirillss.relics.client.renderer.items.RelicAuraRenderer;
 import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
 import it.hurts.sskirillss.relics.utils.data.SpriteAnchor;
@@ -17,6 +17,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
@@ -97,51 +98,14 @@ public class GuiGraphicsMixin {
         }
     }
 
-    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;scale(FFF)V", shift = At.Shift.AFTER))
-    public void renderItem(LivingEntity entity, Level level, ItemStack stack, int x, int y, int seed, int guiOffset, CallbackInfo ci) {
+    @Inject(method = "renderItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;IIII)V", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;scale(FFF)V"))
+    public void renderItem(LivingEntity entity, Level level, ItemStack stack, int x, int y, int seed, int guiOffset, CallbackInfo ci, @Local BakedModel model) {
         var player = Minecraft.getInstance().player;
 
         if (player == null || !(stack.getItem() instanceof IRelicItem relic))
             return;
 
-        var optional = RelicsRelicStyles.getStyle(stack.getItem());
-
-        if (optional.isEmpty())
-            return;
-
-        var style = optional.get();
-
-        var startColor = style.getFlawlessStartColor(player, stack);
-        var endColor = style.getFlawlessEndColor(player, stack);
-
-        if (startColor == null || endColor == null)
-            return;
-
-        var guiGraphics = (GuiGraphics) (Object) this;
-        var poseStack = guiGraphics.pose();
-
-        var partialTicks = RenderUtils.getPartialTick(false);
-
-        var time = seed + player.tickCount + partialTicks;
-
-        if (relic.getRelicData(player, stack).isVisuallyFlawless()) {
-            var beams = 8;
-
-            for (int i = 0; i < beams; i++) {
-                var angle = (float) (i * 2F * Math.PI / beams);
-
-                poseStack.pushPose();
-
-                poseStack.mulPose(Axis.ZP.rotation(angle));
-                poseStack.mulPose(Axis.ZP.rotation(time * 0.025F));
-
-                var length = 0.85F + ((i % 2 == 0 ? Math.sin(time * 0.25F) : Math.cos(time * 0.25F)) * 0.1F);
-
-                RenderUtils.renderFlatBeam(guiGraphics, partialTicks, (float) length, 0.45F, startColor.getARGB(), endColor.getARGB());
-
-                poseStack.popPose();
-            }
-        }
+        RelicAuraRenderer.render((GuiGraphics) (Object) this, player, stack, model, relic.getRelicData(player, stack).isVisuallyFlawless());
     }
 }
 

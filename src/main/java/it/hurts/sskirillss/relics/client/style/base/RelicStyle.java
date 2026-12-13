@@ -37,6 +37,15 @@ public class RelicStyle {
     }
 
     @Nullable
+    public List<OctoColor> getAuraColors(LivingEntity entity, ItemStack stack) {
+        return null;
+    }
+
+    public List<OctoColor> getFlawlessAuraColors(LivingEntity entity, ItemStack stack) {
+        return List.of(new OctoColor(0xffff6410), new OctoColor(0xffffbe13), new OctoColor(0xfffff6a3));
+    }
+
+    @Nullable
     public ResourceLocation getTooltipFrameTexture(LivingEntity entity, ItemStack stack) {
         return ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/gui/tooltip/frame/" + BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath() + "/frame.png");
     }
