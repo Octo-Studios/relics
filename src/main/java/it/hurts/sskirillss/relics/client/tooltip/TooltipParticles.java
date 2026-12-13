@@ -41,21 +41,14 @@ public class TooltipParticles {
     private static final RandomSource RANDOM = RandomSource.create();
 
     private static final long SPAWN_INTERVAL = 80L;
-    private static final long RESET_DELAY = 250L;
     private static final long LIFETIME = 2200L;
     private static final long LIFETIME_RANGE = 1400L;
 
-    private static final float SPAWN_DENSITY = 1F / 175F;
-    private static final float TRIANGLE_HEIGHT = 56F;
     private static final float EDGE_HEIGHT = 0.3F;
     private static final int TOP_EDGE_OFFSET = TooltipRenderUtil.PADDING_TOP;
     private static final int BOTTOM_EDGE_OFFSET = TooltipRenderUtil.PADDING_BOTTOM - 1;
     private static final float DISTANCE_MIN = 0.6F;
-    private static final float DRIFT = 1.5F;
-    private static final float DRIFT_SPEED = 2F;
-    private static final float FADE_IN = 0.15F;
     private static final float FADE_OUT_START = 0.35F;
-    private static final float ALPHA = 0.85F;
 
     private static Item lastItem = null;
     private static long lastSpawn = 0L;
@@ -69,7 +62,7 @@ public class TooltipParticles {
         var topColor = event.getBorderStart();
         var bottomColor = event.getBorderEnd();
 
-        if (lastItem != item || now - lastRender > RESET_DELAY) {
+        if (lastItem != item || now - lastRender > 250L) {
             PARTICLES.clear();
 
             lastItem = item;
@@ -114,14 +107,14 @@ public class TooltipParticles {
             var progress = age / (float) particle.lifetime;
 
             var fadeOut = Mth.clamp((progress - FADE_OUT_START) / (1F - FADE_OUT_START), 0F, 1F);
-            var fadeIn = Math.min(progress / FADE_IN, 1F);
+            var fadeIn = Math.min(progress / 0.15F, 1F);
             var visibility = fadeIn * (1F - fadeOut * fadeOut * (3F - 2F * fadeOut));
 
-            var posX = x + (int) (width * particle.offset) + Mth.sin(particle.phase + age / 1000F * DRIFT_SPEED) * DRIFT * fadeIn;
+            var posX = x + (int) (width * particle.offset) + Mth.sin(particle.phase + age / 500F) * 1.5F * fadeIn;
             var posY = (particle.direction < 0F ? y - TOP_EDGE_OFFSET : y + height + BOTTOM_EDGE_OFFSET) + particle.direction * particle.distance * progress;
 
             GUIRenderer.begin(PIXEL, poseStack)
-                    .color(particle.red, particle.green, particle.blue, ALPHA * visibility)
+                    .color(particle.red, particle.green, particle.blue, visibility / (191F / 255F))
                     .anchor(SpriteAnchor.TOP_LEFT)
                     .pos(posX, posY)
                     .end();
@@ -137,7 +130,7 @@ public class TooltipParticles {
     }
 
     private static int getSpawnCount(int width) {
-        var expected = width * SPAWN_DENSITY;
+        var expected = width / 175F;
 
         return (int) expected + (RANDOM.nextFloat() < expected - (int) expected ? 1 : 0);
     }
@@ -157,16 +150,23 @@ public class TooltipParticles {
         var center = 1F - Math.abs(2F * offset - 1F);
 
         particle.offset = offset;
-        particle.distance = TRIANGLE_HEIGHT * (EDGE_HEIGHT + (1F - EDGE_HEIGHT) * center) * (DISTANCE_MIN + RANDOM.nextFloat() * (1F - DISTANCE_MIN));
+        particle.distance = 56F * (EDGE_HEIGHT + (1F - EDGE_HEIGHT) * center) * (DISTANCE_MIN + RANDOM.nextFloat() * (1F - DISTANCE_MIN));
         particle.phase = RANDOM.nextFloat() * Mth.TWO_PI;
         particle.direction = direction;
         particle.spawnTime = now;
         particle.lifetime = LIFETIME + (long) (RANDOM.nextFloat() * LIFETIME_RANGE);
 
         var color = sampleFrame(image, frameOffset, width, (int) (width * offset), direction < 0F, borderColor);
-        particle.red = FastColor.ARGB32.red(color) / 255F;
-        particle.green = FastColor.ARGB32.green(color) / 255F;
-        particle.blue = FastColor.ARGB32.blue(color) / 255F;
+
+        var red = FastColor.ARGB32.red(color);
+        var green = FastColor.ARGB32.green(color);
+        var blue = FastColor.ARGB32.blue(color);
+
+        var peak = Math.max(1F, Math.max(red, Math.max(green, blue)));
+
+        particle.red = red / peak;
+        particle.green = green / peak;
+        particle.blue = blue / peak;
 
         return particle;
     }
