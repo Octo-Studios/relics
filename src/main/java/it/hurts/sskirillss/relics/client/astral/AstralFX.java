@@ -3,7 +3,9 @@ package it.hurts.sskirillss.relics.client.astral;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import it.hurts.sskirillss.relics.client.renderer.sky.AstralSprites;
 import it.hurts.sskirillss.relics.items.AstralSatchelItem;
+import it.hurts.sskirillss.relics.utils.FlawlessUtils;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
@@ -15,11 +17,15 @@ import java.util.List;
 public class AstralFX {
     private static final RandomSource RANDOM = RandomSource.create();
     private static final List<Particle> MOTES = new ArrayList<>();
+    private static final List<Spark> SPARKS = new ArrayList<>();
 
     private static final int MOTE_COUNT = 150;
     private static final double MAX_SPEED = 0.03D;
 
     private static double lastRadius;
+
+    private record Spark(Vec3 start, Vec3 travel, float born, float duration, float size) {
+    }
 
     private static class Particle {
         Vec3 position;
@@ -28,10 +34,11 @@ public class AstralFX {
         float size;
         float phase;
         int color;
+        int flawlessColor;
     }
 
     public static void init() {
-        MOTES.clear();
+        reset();
 
         lastRadius = AstralSpace.getRadius();
 
@@ -59,6 +66,7 @@ public class AstralFX {
             particle.size = 0.12F + RANDOM.nextFloat() * 0.2F;
             particle.phase = RANDOM.nextFloat() * 6.28F;
             particle.color = (50 + RANDOM.nextInt(100)) << 16 | RANDOM.nextInt(100) << 8 | 255;
+            particle.flawlessColor = FlawlessUtils.getColor(true, particle.color);
 
             MOTES.add(particle);
         }
@@ -66,9 +74,25 @@ public class AstralFX {
 
     public static void reset() {
         MOTES.clear();
+        SPARKS.clear();
+    }
+
+    public static void trail(Vec3 position) {
+        SPARKS.add(new Spark(position.add(randomVelocity(0.08D)), randomVelocity(0.12D), AstralSpace.getTime(), 0.22F, 0.15F));
+    }
+
+    public static void flash(Vec3 position) {
+        var time = AstralSpace.getTime();
+
+        for (var i = 0; i < 7; i++)
+            SPARKS.add(new Spark(position, randomInSphere(1D), time, 0.38F, 0.24F));
     }
 
     public static void tick() {
+        var time = AstralSpace.getTime();
+
+        SPARKS.removeIf(spark -> time - spark.born() >= spark.duration());
+
         var radius = AstralSpace.getRadius();
 
         if (radius != lastRadius) {
@@ -121,8 +145,30 @@ public class AstralFX {
         for (var particle : MOTES) {
             var position = particle.previous.lerp(particle.position, partialTick);
             var alpha = (int) (200F * (0.45F + 0.55F * Mth.sin(time * 1.6F + particle.phase)));
+            var color = AstralSpace.isVisuallyFlawless() ? particle.flawlessColor : particle.color;
 
-            AstralSprites.quad(sparks, matrix, position.x, position.y, position.z, right, up, particle.size * scale, 0F, particle.color, alpha);
+            AstralSprites.quad(sparks, matrix, position.x, position.y, position.z, right, up, particle.size * scale, 0F, color, alpha);
+        }
+
+        var tint = AstralSpace.isVisuallyFlawless() ? 0xFFE790 : 0xB0DFFF;
+
+        for (var spark : SPARKS) {
+            var t = Mth.clamp((time - spark.born()) / spark.duration(), 0F, 1F);
+            var point = spark.start().add(spark.travel().scale(t * (2F - t)));
+
+            AstralSprites.quad(sparks, matrix, point.x, point.y, point.z, right, up, spark.size() * (1F - t), 0F, tint, (int) (255F * (1F - t)));
+        }
+
+        for (var change : AstralMotion.getChanges()) {
+            var age = change.age();
+
+            if (age >= 0F)
+                continue;
+
+            var t = 1F + age / AstralMotion.DEPOSIT_DURATION;
+            var point = change.source().lerp(change.position(), t).add(0D, 1.6D * t * (1F - t), 0D);
+
+            AstralSprites.quad(sparks, matrix, point.x, point.y, point.z, right, up, 0.26F, 0F, tint, 255);
         }
 
         AstralSprites.end(sparks);

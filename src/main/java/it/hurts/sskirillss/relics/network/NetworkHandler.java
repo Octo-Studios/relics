@@ -20,6 +20,7 @@ import it.hurts.sskirillss.relics.network.packets.description.synergy.C2SChangeS
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SMergeAstralSatchelItems;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SPushAstralSatchelItem;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstralSatchelAim;
+import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelInventoryFull;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelMotion;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CCloseAstralSatchel;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstralSatchelActive;
@@ -118,6 +119,7 @@ public class NetworkHandler {
         registrar.playToServer(C2SSetAstralSatchelAim.TYPE, C2SSetAstralSatchelAim.STREAM_CODEC, C2SSetAstralSatchelAim::handle);
         registrar.playToClient(S2CCloseAstralSatchel.TYPE, S2CCloseAstralSatchel.STREAM_CODEC, S2CCloseAstralSatchel::handle);
         registrar.playToClient(S2CAstralSatchelMotion.TYPE, S2CAstralSatchelMotion.STREAM_CODEC, S2CAstralSatchelMotion::handle);
+        registrar.playToClient(S2CAstralSatchelInventoryFull.TYPE, S2CAstralSatchelInventoryFull.STREAM_CODEC, S2CAstralSatchelInventoryFull::handle);
 
         registrar.playToClient(ChromaticAberrationPacket.TYPE, ChromaticAberrationPacket.STREAM_CODEC, ChromaticAberrationPacket::handle);
         registrar.playToClient(ShakePacket.TYPE, ShakePacket.STREAM_CODEC, ShakePacket::handle);

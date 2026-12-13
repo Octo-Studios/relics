@@ -42,6 +42,8 @@ public class AstralVoidOverlay {
         shader.safeGetUniform("Time").set(AstralSpace.getTime());
         shader.safeGetUniform("Aspect").set((float) window.getWidth() / window.getHeight());
 
+        AstralSpace.getPalette().applyRim(shader);
+
         var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
 
         builder.addVertex(-1F, -1F, 0F).setUv(0F, 0F);

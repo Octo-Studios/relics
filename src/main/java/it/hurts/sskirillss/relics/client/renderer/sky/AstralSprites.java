@@ -1,4 +1,4 @@
-package it.hurts.sskirillss.relics.client.astral;
+package it.hurts.sskirillss.relics.client.renderer.sky;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
@@ -8,7 +8,7 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import it.hurts.sskirillss.relics.Relics;
-import net.minecraft.client.renderer.GameRenderer;
+import it.hurts.sskirillss.relics.init.RelicsCoreShaders;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
@@ -16,6 +16,7 @@ import org.joml.Vector3f;
 
 public class AstralSprites {
     public static final ResourceLocation SPARK = ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/particle/spark.png");
+    public static final ResourceLocation STAR_GLOW = ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/sky/star_glow.png");
 
     public static final ResourceLocation[] STARS = {
             ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/sky/star_0.png"),
@@ -27,7 +28,7 @@ public class AstralSprites {
     };
 
     public static BufferBuilder begin(ResourceLocation texture) {
-        RenderSystem.setShader(GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShader(() -> RelicsCoreShaders.ASTRAL_GLOW_SHADER);
         RenderSystem.setShaderTexture(0, texture);
 
         return Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);

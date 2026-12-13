@@ -32,6 +32,7 @@ import java.util.UUID;
 
 public class AstralSpace {
     public static final float HIT_RADIUS = 0.65F;
+    public static final float HOVER_GROWTH = 0.08F;
     public static final float TRANSITION_DURATION = 1.6F;
     public static final int WITHDRAW_ALL = -1;
     public static final int WITHDRAW_STACK = 0;
@@ -49,20 +50,13 @@ public class AstralSpace {
     private static Vec3 velocity = Vec3.ZERO;
     private static Vec3 previousVelocity = Vec3.ZERO;
     private static Vec3 sentCamera = Vec3.ZERO;
+    private static UUID aimedId;
     private static UUID sentAim;
 
     @Getter
     private static double radius = AstralSatchelItem.DEFAULT_RADIUS;
     @Getter
-    private static ItemStack labelStack = ItemStack.EMPTY;
-    @Getter
-    private static float labelRadius;
-    @Getter
-    private static float labelX;
-    @Getter
-    private static float labelY;
-    @Getter
-    private static float labelStrength;
+    private static boolean visuallyFlawless;
 
     private enum Phase {
         NONE, ENTER, EXIT
@@ -114,7 +108,6 @@ public class AstralSpace {
         setPhase(Phase.EXIT);
 
         released = true;
-        velocity = Vec3.ZERO;
 
         echo();
 
@@ -151,28 +144,39 @@ public class AstralSpace {
     }
 
     private static void beginScene() {
+        var stack = AstralSatchelItem.find(MC.player);
+
+        updateSatchel(stack);
+
         scene = true;
         released = false;
-        radius = AstralSatchelItem.getRadius(MC.player);
-        camera = AstralSatchelItem.getReturnPosition(AstralSatchelItem.find(MC.player), radius);
+        camera = AstralSatchelItem.getReturnPosition(stack, radius);
         previousCamera = camera;
         velocity = Vec3.ZERO;
         previousVelocity = Vec3.ZERO;
         sentCamera = camera;
         sentAim = null;
-        labelStack = ItemStack.EMPTY;
-        labelStrength = 0F;
 
         AstralMotion.begin(getEntries());
         AstralFX.init();
     }
 
+    private static void updateSatchel(ItemStack stack) {
+        var satchel = (AstralSatchelItem) stack.getItem();
+
+        radius = satchel.getRadius(MC.player, stack);
+        visuallyFlawless = satchel.getRelicData(MC.player, stack).isVisuallyFlawless();
+    }
+
     private static void endScene() {
         scene = false;
+        visuallyFlawless = false;
+        aimedId = null;
 
         if (MC.player != null)
             AstralSatchelItem.setSlot(MC.player, -1);
 
+        AstralTooltip.reset();
         AstralMotion.reset();
         AstralFX.reset();
         AstralSceneBuffer.release();
@@ -200,6 +204,10 @@ public class AstralSpace {
         return (System.nanoTime() - CLOCK_START) / 1.0E9F;
     }
 
+    public static AstralPalette getPalette() {
+        return visuallyFlawless ? AstralPalette.GOLDEN : AstralPalette.DEFAULT;
+    }
+
     public static float getCoverage() {
         var progress = ease((System.nanoTime() - phaseStart) / 1.0E9F / TRANSITION_DURATION);
 
@@ -224,18 +232,6 @@ public class AstralSpace {
         return previousCamera.lerp(camera, partialTick);
     }
 
-    public static void setLabel(ItemStack stack, float x, float y, float radius, float strength) {
-        labelStack = stack;
-        labelRadius = radius;
-        labelX = x;
-        labelY = y;
-        labelStrength = strength;
-    }
-
-    public static void fadeLabel(float amount) {
-        labelStrength = Math.max(0F, labelStrength - amount);
-    }
-
     public static List<AstralSatchelItem.Entry> getEntries() {
         var player = MC.player;
 
@@ -247,14 +243,15 @@ public class AstralSpace {
 
     public static void tick() {
         var player = MC.player;
+        var stack = player == null ? ItemStack.EMPTY : AstralSatchelItem.find(player);
 
-        if (player == null || AstralSatchelItem.find(player).isEmpty()) {
+        if (stack.isEmpty()) {
             hardExit();
 
             return;
         }
 
-        radius = AstralSatchelItem.getRadius(player);
+        updateSatchel(stack);
 
         var elapsed = (System.nanoTime() - phaseStart) / 1.0E9F;
 
@@ -307,9 +304,7 @@ public class AstralSpace {
 
         camera = AstralSatchelItem.clamp(previousCamera.add(velocity), radius);
 
-        var entries = getEntries();
-
-        AstralMotion.tick(entries);
+        AstralMotion.tick(getEntries());
         AstralFX.tick();
 
         if (phase == Phase.EXIT)
@@ -317,15 +312,6 @@ public class AstralSpace {
 
         if (player.tickCount % 2 == 0)
             syncCamera();
-
-        var aimed = pick(entries, 1F);
-        var aimedId = aimed < 0 ? null : entries.get(aimed).id();
-
-        if (!Objects.equals(aimedId, sentAim)) {
-            sentAim = aimedId;
-
-            NetworkHandler.sendToServer(new C2SSetAstralSatchelAim(Optional.ofNullable(aimedId)));
-        }
     }
 
     private static void syncCamera() {
@@ -337,54 +323,62 @@ public class AstralSpace {
     }
 
     private static void push() {
-        var player = MC.player;
-        var entries = getEntries();
-        var aimed = pick(entries, 1F);
-
-        if (player == null || aimed < 0)
+        if (aimedId == null)
             return;
-
-        var entry = entries.get(aimed);
-
-        AstralMotion.pulse(entry.id(), AstralMotion.PULSE_SHRINK);
 
         markUse();
 
-        NetworkHandler.sendToServer(new C2SPushAstralSatchelItem(entry.id(), player.getViewVector(1F).toVector3f()));
+        NetworkHandler.sendToServer(new C2SPushAstralSatchelItem(aimedId, MC.player.getViewVector(1F).toVector3f()));
     }
 
-    public static int pick(List<AstralSatchelItem.Entry> entries, float partialTick) {
-        var player = MC.player;
-
-        if (player == null)
-            return -1;
-
-        var origin = getCamera(partialTick);
-        var look = player.getViewVector(1F);
-        var reach = player.entityInteractionRange() * AstralSatchelItem.REACH_MULTIPLIER;
+    static int updateAim(List<AstralSatchelItem.Entry> entries, Vec3 origin, float partialTick) {
+        var look = MC.player.getViewVector(1F);
+        var reach = MC.player.entityInteractionRange() * AstralSatchelItem.REACH_MULTIPLIER;
         var best = -1;
+        var bestScore = Double.MAX_VALUE;
         var bestDistance = Double.MAX_VALUE;
 
         for (var i = 0; i < entries.size(); i++) {
-            var offset = AstralMotion.getPosition(entries.get(i), partialTick).subtract(origin);
+            var entry = entries.get(i);
+            var offset = AstralMotion.getPosition(entry, partialTick, 1F).subtract(origin);
             var along = offset.dot(look);
 
             if (along <= 0.2D || along > reach)
                 continue;
 
-            var miss = offset.subtract(look.scale(along)).length();
+            var miss = offset.cross(look).length();
 
-            if (miss <= HIT_RADIUS && along < bestDistance) {
+            if (miss > HIT_RADIUS)
+                continue;
+
+            var score = miss / along;
+
+            if (entry.id().equals(aimedId))
+                score /= 1F + HOVER_GROWTH;
+
+            if (score < bestScore || score == bestScore && along < bestDistance) {
                 best = i;
+                bestScore = score;
                 bestDistance = along;
             }
         }
+
+        aimedId = best < 0 ? null : entries.get(best).id();
 
         return best;
     }
 
     @EventBusSubscriber(modid = Relics.MODID, value = Dist.CLIENT)
     public static class Events {
+        @SubscribeEvent
+        public static void onClientTickPre(ClientTickEvent.Pre event) {
+            if (AstralSpace.isActive() && !Objects.equals(aimedId, sentAim)) {
+                sentAim = aimedId;
+
+                NetworkHandler.sendToServer(new C2SSetAstralSatchelAim(Optional.ofNullable(aimedId)));
+            }
+        }
+
         @SubscribeEvent
         public static void onClientTickPost(ClientTickEvent.Post event) {
             if (AstralSpace.isEngaged())
@@ -414,20 +408,18 @@ public class AstralSpace {
                 return;
 
             if (AstralSpace.isActive() && event.isUseItem()) {
-                var entries = AstralSpace.getEntries();
-                var aimed = AstralSpace.pick(entries, 1F);
                 var holdsSatchel = MC.player.getItemInHand(event.getHand()).getItem() instanceof AstralSatchelItem;
 
-                if (aimed < 0 && !holdsSatchel)
+                if (aimedId == null && !holdsSatchel)
                     return;
 
                 event.setSwingHand(false);
                 event.setCanceled(true);
 
-                if (aimed >= 0) {
+                if (aimedId != null) {
                     AstralSpace.markUse();
 
-                    NetworkHandler.sendToServer(new C2SWithdrawAstralSatchelItem(entries.get(aimed).id(), AstralSpace.getWithdrawAmount()));
+                    NetworkHandler.sendToServer(new C2SWithdrawAstralSatchelItem(aimedId, AstralSpace.getWithdrawAmount()));
                 } else if (AstralSpace.canExit() && AstralSatchelItem.isLocked(MC.player, AstralSatchelItem.getSlot(MC.player, event.getHand()))) {
                     AstralSpace.exit();
                 }
@@ -453,6 +445,11 @@ public class AstralSpace {
         @SubscribeEvent
         public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
             AstralSpace.reset();
+        }
+
+        @SubscribeEvent
+        public static void onRenderGuiPre(RenderGuiEvent.Pre event) {
+            AstralTooltip.renderCounts(event.getGuiGraphics());
         }
 
         @SubscribeEvent

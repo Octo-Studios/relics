@@ -17,6 +17,7 @@ import java.io.IOException;
 public class RelicsCoreShaders {
     public static ShaderInstance REVEAL_SHADER = null;
     public static ShaderInstance ASTRAL_NEBULA_SHADER = null;
+    public static ShaderInstance ASTRAL_GLOW_SHADER;
     public static ShaderInstance ASTRAL_VOID_SHADER = null;
     public static ShaderInstance RELIC_FRACTURE_SHADER;
     public static RenderStateShard.ShaderStateShard REVEAL_SHADER_SHARD = new RenderStateShard.ShaderStateShard(() -> REVEAL_SHADER);
@@ -35,6 +36,9 @@ public class RelicsCoreShaders {
                 (inst) -> {
                     ASTRAL_NEBULA_SHADER = inst;
                 });
+
+        event.registerShader(new ShaderInstance(event.getResourceProvider(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "astral_glow"), DefaultVertexFormat.POSITION_TEX_COLOR),
+                shader -> ASTRAL_GLOW_SHADER = shader);
 
         event.registerShader(new ShaderInstance(event.getResourceProvider(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "astral_void"), DefaultVertexFormat.POSITION_TEX),
                 (inst) -> {

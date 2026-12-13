@@ -22,10 +22,10 @@ import it.hurts.sskirillss.relics.init.RelicsMobEffects;
 import it.hurts.sskirillss.relics.init.RelicsScalingModels;
 import it.hurts.sskirillss.relics.items.relics.base.RelicItem;
 import it.hurts.sskirillss.relics.items.relics.base.data.leveling.LevelingTemplate;
-import it.hurts.sskirillss.relics.items.relics.base.data.research.ResearchTemplate;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
-import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CCloseAstralSatchel;
+import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelInventoryFull;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CAstralSatchelMotion;
+import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.S2CCloseAstralSatchel;
 import it.hurts.sskirillss.relics.utils.MathUtils;
 import it.hurts.sskirillss.relics.utils.RelicStacks;
 import net.minecraft.core.UUIDUtil;
@@ -41,6 +41,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
@@ -61,11 +62,7 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 public class AstralSatchelItem extends RelicItem {
     public static final int MAX_AMOUNT = 1_000_000_000;
@@ -77,12 +74,12 @@ public class AstralSatchelItem extends RelicItem {
     public static final double DROP_OFFSET = 1D;
     public static final double DROP_HAND_SIDE = 0.35D;
     public static final double DROP_HAND_DROP = 0.3D;
-    public static final double MIN_ENTRY_GAP_SQR = 0.36D;
+    public static final double MIN_ENTRY_GAP = 1.3D;
     public static final double PUSH_DISTANCE = 7D;
     public static final double PUSH_RESTITUTION = 0.6D;
     public static final int PUSH_BOUNCES = 3;
     private static final int STORAGE_NBT_SIZE_LIMIT = 2 * 1024 * 1024;
-    private static final int STORAGE_NBT_DEPTH_OVERHEAD = 13; // should be enough for almost any modded shit
+    private static final int STORAGE_NBT_DEPTH_OVERHEAD = 13;
 
     @Override
     public RelicTemplate constructDefaultRelicTemplate() {
@@ -233,6 +230,7 @@ public class AstralSatchelItem extends RelicItem {
         var state = getState(player);
 
         state.aimed = null;
+        state.flights.clear();
 
         if (!active) {
             if (state.active) {
@@ -357,40 +355,117 @@ public class AstralSatchelItem extends RelicItem {
     }
 
     private static boolean isReachable(Player player, Entry entry) {
-        return getCamera(player).distanceTo(entry.position()) <= player.entityInteractionRange() * REACH_MULTIPLIER + REACH_MARGIN;
+        var state = getState(player);
+
+        return state.camera.distanceTo(state.positionOf(entry)) <= player.entityInteractionRange() * REACH_MULTIPLIER + REACH_MARGIN;
     }
 
     private static void sendMotion(Player player, UUID id, List<Vec3> path, boolean thrown) {
-        if (player instanceof ServerPlayer serverPlayer)
+        if (player instanceof ServerPlayer serverPlayer) {
+            getState(player).flights.put(id, new Flight(path, thrown));
+
             NetworkHandler.sendToClient(new S2CAstralSatchelMotion(id, path, thrown), serverPlayer);
+        }
+    }
+
+    private static void tickFlights(Player player, ItemStack satchel) {
+        var state = getState(player);
+        var flights = state.flights;
+
+        flights.values().removeIf(flight -> flight.progress() >= 1F);
+
+        var entries = getEntries(satchel);
+
+        if (flights.isEmpty() || entries.size() < 2)
+            return;
+
+        var infiniteStacks = hasInfiniteStacks(player, satchel);
+        var caught = new HashMap<UUID, Vec3>();
+
+        for (var a : entries) {
+            var flight = flights.get(a.id());
+
+            if (flight == null || caught.containsKey(a.id()))
+                continue;
+
+            var limit = getStackLimit(a.stack(), infiniteStacks);
+
+            if (a.amount() >= limit)
+                continue;
+
+            var position = flight.position(flight.fraction());
+
+            for (var b : entries) {
+                if (a == b || (long) a.amount() + b.amount() > limit || caught.containsKey(b.id()) || !ItemStack.isSameItemSameComponents(a.stack(), b.stack()))
+                    continue;
+
+                var target = state.positionOf(b);
+
+                if (position.distanceToSqr(target) > Mth.square(MIN_ENTRY_GAP))
+                    continue;
+
+                caught.put(a.id(), position);
+                caught.put(b.id(), target);
+                break;
+            }
+        }
+
+        if (caught.isEmpty())
+            return;
+
+        flights.keySet().removeAll(caught.keySet());
+
+        var radius = getRadius(player);
+
+        setEntries(satchel, entries.stream().map(entry -> caught.containsKey(entry.id()) ? entry.withPosition(clamp(caught.get(entry.id()), radius)) : entry).toList());
     }
 
     private static List<Vec3> getDropPath(Player player, List<Entry> entries, double radius) {
         var look = player.getLookAngle();
         var camera = getCamera(player);
-        var side = look.cross(new Vec3(0D, 1D, 0D)).normalize();
-        var path = new ArrayList<Vec3>();
+        var yaw = Math.toRadians(player.getYRot());
+        var side = new Vec3(-Math.cos(yaw), 0D, -Math.sin(yaw));
+        var up = side.cross(look);
+        var origin = camera.add(look.scale(DROP_OFFSET));
+        var path = trajectory(clamp(origin, radius), look, radius - 1D, DROP_DISTANCE, PUSH_BOUNCES);
 
-        path.add(camera.add(look.scale(DROP_OFFSET)).add(side.scale(DROP_HAND_SIDE)).add(0D, -DROP_HAND_DROP, 0D));
-        path.addAll(trajectory(clamp(camera.add(look.scale(DROP_OFFSET)), radius), look, radius - 1D, DROP_DISTANCE, PUSH_BOUNCES));
-
-        var base = path.getLast();
-        var point = base;
-
-        for (var attempt = 0; attempt < 12; attempt++) {
-            var candidate = point;
-
-            if (entries.stream().noneMatch(entry -> entry.position().distanceToSqr(candidate) < MIN_ENTRY_GAP_SQR))
-                break;
-
-            var random = player.getRandom();
-
-            point = clamp(base.add(random.nextGaussian() * 0.6D, random.nextGaussian() * 0.6D, random.nextGaussian() * 0.6D), radius);
-        }
-
-        path.set(path.size() - 1, point);
+        path.set(0, origin.add(side.scale(player.getMainArm() == HumanoidArm.RIGHT ? DROP_HAND_SIDE : -DROP_HAND_SIDE)).subtract(up.scale(DROP_HAND_DROP)));
+        path.set(path.size() - 1, findDropPosition(entries, path.getLast(), side, up, radius));
 
         return path;
+    }
+
+    private static Vec3 findDropPosition(List<Entry> entries, Vec3 center, Vec3 right, Vec3 up, double radius) {
+        var best = center;
+        var bestGap = 0D;
+        var step = 1.4D;
+
+        for (var ring = 0; ring * step <= 2D * (radius - 1D); ring++) {
+            var samples = Math.max(1, ring * 6);
+
+            for (var i = 0; i < samples; i++) {
+                var angle = 2D * Math.PI * i / samples;
+                var point = clamp(center.add(right.scale(Math.cos(angle) * ring * step)).add(up.scale(Math.sin(angle) * ring * step)), radius);
+                var gap = Double.MAX_VALUE;
+
+                for (var entry : entries) {
+                    gap = Math.min(gap, point.distanceToSqr(entry.position()));
+
+                    if (gap <= bestGap)
+                        break;
+                }
+
+                if (gap >= MIN_ENTRY_GAP * MIN_ENTRY_GAP)
+                    return point;
+
+                if (gap > bestGap) {
+                    bestGap = gap;
+                    best = point;
+                }
+            }
+        }
+
+        return best;
     }
 
     public static void merge(Player player, UUID firstId, UUID secondId) {
@@ -534,8 +609,12 @@ public class AstralSatchelItem extends RelicItem {
             withdrawn += moved;
         }
 
-        if (withdrawn <= 0)
+        if (withdrawn <= 0) {
+            if (player instanceof ServerPlayer serverPlayer)
+                NetworkHandler.sendToClient(new S2CAstralSatchelInventoryFull(id), serverPlayer);
+
             return;
+        }
 
         if (withdrawn >= entry.amount())
             entries.remove(index);
@@ -601,9 +680,10 @@ public class AstralSatchelItem extends RelicItem {
             return;
 
         var entry = entries.get(index);
-        var path = trajectory(entry.position(), direction, relic.getRadius(player, satchel) - 1D);
+        var radius = relic.getRadius(player, satchel);
+        var path = trajectory(clamp(getState(player).positionOf(entry), radius), direction, radius - 1D);
 
-        if (path.getLast().distanceToSqr(entry.position()) < 0.01D)
+        if (path.getLast().distanceToSqr(path.getFirst()) < 0.01D)
             return;
 
         entries.set(index, entry.withPosition(path.getLast()));
@@ -616,11 +696,81 @@ public class AstralSatchelItem extends RelicItem {
     public record MergePair(UUID first, UUID second) {
     }
 
+    public static class Flight {
+        private static final float SLIDE_DURATION = 1.25F;
+        private static final float THROW_DURATION = 0.9F;
+        protected static final float SLIDE_SHARPNESS = 6F;
+
+        public final List<Vec3> path;
+        public final long born = System.nanoTime();
+        protected final boolean thrown;
+        protected final double length;
+
+        public Flight(List<Vec3> path, boolean thrown) {
+            this.path = path;
+            this.thrown = thrown;
+
+            var length = 0D;
+
+            for (var i = 1; i < path.size(); i++)
+                length += path.get(i - 1).distanceTo(path.get(i));
+
+            this.length = length;
+        }
+
+        public float progress() {
+            return Mth.clamp((System.nanoTime() - born) / 1.0E9F / (thrown ? THROW_DURATION : SLIDE_DURATION), 0F, 1F);
+        }
+
+        public double fraction() {
+            var progress = progress();
+
+            if (thrown) {
+                var remaining = 1D - progress;
+
+                return 1D - remaining * remaining * remaining;
+            }
+
+            return (1D - Math.exp(-progress * SLIDE_SHARPNESS) * (1D + progress * SLIDE_SHARPNESS)) / (1D - Math.exp(-SLIDE_SHARPNESS) * (1D + SLIDE_SHARPNESS));
+        }
+
+        public Vec3 position(double fraction) {
+            var remaining = length * fraction;
+
+            for (var i = 1; i < path.size(); i++) {
+                var from = path.get(i - 1);
+                var to = path.get(i);
+                var segment = from.distanceTo(to);
+
+                if (segment > 0D && remaining <= segment) {
+                    var t = remaining / segment;
+                    var point = from.lerp(to, t);
+
+                    if (thrown && i == 1)
+                        point = point.add(0D, Math.min(segment, 4D) * 0.45D * t * (1D - t), 0D);
+
+                    return point;
+                }
+
+                remaining -= segment;
+            }
+
+            return path.getLast();
+        }
+    }
+
     public static class State {
+        private final Map<UUID, Flight> flights = new HashMap<>();
         private boolean active;
         private Vec3 camera = Vec3.ZERO;
         private UUID aimed;
         private int slot = -1;
+
+        private Vec3 positionOf(Entry entry) {
+            var flight = flights.get(entry.id());
+
+            return flight == null ? entry.position() : flight.position(flight.fraction());
+        }
     }
 
     public record Entry(UUID id, ItemStack stack, Vec3 position, int amount) {
@@ -728,11 +878,20 @@ public class AstralSatchelItem extends RelicItem {
         public static void onPlayerTick(PlayerTickEvent.Post event) {
             var player = event.getEntity();
 
-            if (!(player instanceof ServerPlayer) || player.tickCount % 2 != 0 || !isActive(player))
+            if (!(player instanceof ServerPlayer) || !isActive(player))
                 return;
 
-            if (find(player).isEmpty())
+            var flying = !getState(player).flights.isEmpty();
+
+            if (!flying && player.tickCount % 2 != 0)
+                return;
+
+            var satchel = find(player);
+
+            if (satchel.isEmpty())
                 setActive(player, false);
+            else if (flying)
+                tickFlights(player, satchel);
         }
 
         @SubscribeEvent

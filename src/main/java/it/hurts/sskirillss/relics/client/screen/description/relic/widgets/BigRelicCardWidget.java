@@ -24,6 +24,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.sounds.SoundManager;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
@@ -265,8 +266,11 @@ public class BigRelicCardWidget extends AbstractDescriptionWidget implements IHo
 
     public static int getItemColor(ItemStack itemStack) {
         var mc = Minecraft.getInstance();
-        var renderer = mc.getItemRenderer();
-        var model = renderer.getModel(itemStack, mc.level, mc.player, 0);
+
+        return getItemColor(mc.getItemRenderer().getModel(itemStack, mc.level, mc.player, 0));
+    }
+
+    public static int getItemColor(BakedModel model) {
         var sprite = model.getParticleIcon(ModelData.EMPTY);
 
         return SPRITE_COLORS.computeIfAbsent(sprite, icon -> averageColor(icon.contents().width(), icon.contents().height(), (x, y) -> icon.getPixelRGBA(0, x, y)));
