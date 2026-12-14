@@ -142,11 +142,7 @@ public class AstralTooltip {
         }
 
         for (var change : AstralMotion.getChanges()) {
-            var progress = change.age() / AstralMotion.CHANGE_DURATION;
-
-            if (progress < 0F)
-                continue;
-
+            var progress = Math.min(1F, change.age() / AstralMotion.CHANGE_DURATION);
             var pos = change.position().subtract(camera);
             var point = viewProjection.transform(new Vector4f((float) pos.x, (float) pos.y, (float) pos.z, 1F));
 
@@ -158,7 +154,7 @@ public class AstralTooltip {
             var text = (change.amount() > 0 ? "+" : "") + compactNumbers.format(change.amount());
             var color = AstralSpace.isVisuallyFlawless() ? 0xFFE598 : change.amount() > 0 ? 0x96FFD0 : 0xBDDDFF;
 
-            drawCount(graphics, text, x + 8F, y - 16F - progress * 16F, 1F, color, 1F - progress);
+            drawCount(graphics, text, x + 8F, y - 16F - progress * 16F, 1F, color, change.opacity());
         }
 
         graphics.flush();

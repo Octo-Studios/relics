@@ -10,8 +10,10 @@ import it.hurts.sskirillss.relics.client.renderer.sky.ConstellationRenderer;
 import it.hurts.sskirillss.relics.client.renderer.sky.ConstellationRenderer.ConstellationLine;
 import it.hurts.sskirillss.relics.client.renderer.sky.StarFieldRenderer;
 import it.hurts.sskirillss.relics.init.RelicsCoreShaders;
+import it.hurts.sskirillss.relics.init.RelicsDataComponents;
 import it.hurts.sskirillss.relics.items.AstralSatchelItem;
 import it.hurts.sskirillss.relics.items.AstralSatchelItem.Entry;
+import it.hurts.sskirillss.relics.items.AstralSatchelItem.WindowScale;
 import it.hurts.sskirillss.relics.utils.RenderUtils;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
@@ -33,7 +35,7 @@ import net.neoforged.neoforge.client.ClientHooks;
 import net.neoforged.neoforge.client.event.RenderTooltipEvent;
 import net.neoforged.neoforge.common.NeoForge;
 import org.joml.Matrix4f;
-import org.joml.Vector2i;
+import org.joml.Vector2f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -45,7 +47,10 @@ import java.util.UUID;
 
 class AstralStorageView {
     private static final Minecraft MC = Minecraft.getInstance();
-    private static final int PADDING = 12;
+    private static final int ICON_SIZE = 16;
+    private static final int MIN_COLUMNS = 6;
+    private static final int BORDER = 4;
+    private static final int PADDING_Y = BORDER + ICON_SIZE / 2;
     private static final int MARGIN = 8;
     private static final int INNER_PADDING = TooltipRenderUtil.PADDING_LEFT - 1;
 
@@ -55,17 +60,25 @@ class AstralStorageView {
     private final List<Icon> icons = new ArrayList<>();
     private final Map<UUID, ItemAnimation> animations = new HashMap<>();
 
-    private final int windowWidth;
-    private final int windowHeight;
+    private final int maxArea;
+
+    @Getter
+    private WindowScale windowScale;
 
     @Getter
     private Icon held;
     @Getter
     private Icon hovered;
 
-    private int windowLeft;
-    private int windowTop;
-    private Vector2i dragOffset;
+    private float windowLeft;
+    private float windowTop;
+    private float windowWidth;
+    private float windowHeight;
+    private float paddingX;
+    private Vector2f dragOffset;
+    private int resizeX;
+    private int resizeY;
+    private WindowScale dragScale;
     private boolean moved;
 
     private Tooltip tooltip;
@@ -77,7 +90,6 @@ class AstralStorageView {
     private TextureTarget opening;
 
     private List<Entry> entries;
-    private ScreenRectangle field;
     private double radius;
 
     private float left;
@@ -85,13 +97,43 @@ class AstralStorageView {
     private float width;
     private float height;
 
-    record Icon(Entry entry, int x, int y) {
-        boolean contains(int mouseX, int mouseY) {
+    final class Icon {
+        private final Entry entry;
+        private final float u;
+        private final float v;
+
+        Icon(Entry entry) {
+            this.entry = entry;
+
+            var position = AstralSatchelItem.clamp(entry.position(), radius);
+            var x = position.x / (radius - 1D);
+            var y = position.y / (radius - 1D);
+
+            u = (float) ((1D + project(x, y)) / 2D);
+            v = (float) ((1D - project(y, x)) / 2D);
+        }
+
+        Entry entry() {
+            return entry;
+        }
+
+        float x() {
+            return windowLeft + paddingX + u * (windowWidth - 2 * paddingX);
+        }
+
+        float y() {
+            return windowTop + PADDING_Y + v * (windowHeight - 2 * PADDING_Y);
+        }
+
+        boolean contains(float mouseX, float mouseY) {
+            var x = x();
+            var y = y();
+
             return mouseX >= x - 8 && mouseX < x + 8 && mouseY >= y - 8 && mouseY < y + 8;
         }
     }
 
-    private record ItemAnimation(long start, int x, int y, Vec3[] sparks) {
+    private record ItemAnimation(long start, Icon icon, Vec3[] sparks) {
         float progress(long now) {
             return (now - start) / 300_000_000F;
         }
@@ -157,10 +199,14 @@ class AstralStorageView {
             tooltip = Tooltip.create(MC.font, components, DefaultTooltipPositioner.INSTANCE, x, y);
         }
 
-        var scale = ((AstralSatchelItem) satchel.getItem()).getAbility(MC.player, satchel).getStatData("window_scale").getValue();
+        maxArea = AstralSatchelItem.getMaxWindowArea(MC.player, satchel);
 
-        windowWidth = (int) Math.round(184 * scale);
-        windowHeight = (int) Math.round(104 * scale);
+        var scale = satchel.get(RelicsDataComponents.ASTRAL_SATCHEL_WINDOW_SCALE);
+
+        if (scale == null)
+            setWindowScale((tooltip.bounds.width() - 2 * BORDER) / (float) ICON_SIZE, (tooltip.bounds.height() - 2 * BORDER) / (float) ICON_SIZE);
+        else
+            setWindowScale(scale.width(), scale.height());
 
         windowLeft = tooltip.bounds.left() >= x ? tooltip.bounds.left() : tooltip.bounds.right() - windowWidth;
         windowTop = tooltip.bounds.top();
@@ -188,28 +234,86 @@ class AstralStorageView {
         return x >= left - MARGIN && x < left + width + MARGIN && y >= top - MARGIN && y < top + height + MARGIN;
     }
 
-    boolean isBorder(int x, int y) {
-        return x < field.left() - 8 || x >= field.right() + 8 || y < field.top() - 8 || y >= field.bottom() + 8;
+    private static int edge(float position, float start, float size) {
+        return position < start + BORDER ? -1 : position >= start + size - BORDER ? 1 : 0;
     }
 
-    void startDrag(int x, int y) {
-        dragOffset = new Vector2i(x - windowLeft, y - windowTop);
+    boolean isBorder(float x, float y) {
+        return edge(x, windowLeft, windowWidth) != 0 || edge(y, windowTop, windowHeight) != 0;
     }
 
-    void drag(int x, int y) {
-        if (dragOffset != null) {
-            moved = true;
+    private void setWindowScale(float columns, float rows) {
+        var maxColumns = (MC.screen.width - 2 * (MARGIN + BORDER)) / (float) ICON_SIZE;
+        var maxRows = (MC.screen.height - 2 * (MARGIN + BORDER)) / (float) ICON_SIZE;
 
+        if (dragScale != null && resizeX != 0 && resizeY != 0) {
+            var startColumns = dragScale.width();
+            var startRows = dragScale.height();
+            var scale = (columns * startColumns + rows * startRows) / (Mth.square(startColumns) + Mth.square(startRows));
+            var screenLimit = Math.min(maxColumns / startColumns, maxRows / startRows);
+            var areaLimit = Mth.sqrt(maxArea / (startColumns * startRows));
+
+            scale = Math.min(scale, Math.min(screenLimit, areaLimit));
+
+            columns = startColumns * scale;
+            rows = startRows * scale;
+        } else if (dragScale != null && resizeX != 0)
+            maxColumns = Math.min(maxColumns, maxArea / rows);
+
+        windowScale = WindowScale.fit(Mth.clamp(columns, MIN_COLUMNS, maxColumns), Math.min(rows, maxRows), maxArea);
+
+        windowWidth = ICON_SIZE * Math.max(MIN_COLUMNS, windowScale.width()) + 2 * BORDER;
+        windowHeight = ICON_SIZE * windowScale.height() + 2 * BORDER;
+        paddingX = (windowWidth - ICON_SIZE * (windowScale.width() - 1F)) / 2F;
+    }
+
+    boolean isDragging() {
+        return dragOffset != null;
+    }
+
+    void startDrag(float x, float y, boolean canResize) {
+        resizeX = canResize ? edge(x, windowLeft, windowWidth) : 0;
+        resizeY = canResize ? edge(y, windowTop, windowHeight) : 0;
+        dragScale = resizeX == 0 && resizeY == 0 ? null : windowScale;
+        dragOffset = dragScale == null ? new Vector2f(x - windowLeft, y - windowTop) : new Vector2f(x, y);
+    }
+
+    void drag(float x, float y) {
+        if (dragOffset == null)
+            return;
+
+        moved = true;
+
+        if (dragScale == null) {
             windowLeft = x - dragOffset.x;
             windowTop = y - dragOffset.y;
+
+            return;
         }
+
+        var previousWidth = windowWidth;
+        var previousHeight = windowHeight;
+
+        setWindowScale(dragScale.width() + (x - dragOffset.x) * resizeX / ICON_SIZE,
+                dragScale.height() + (y - dragOffset.y) * resizeY / ICON_SIZE);
+
+        if (resizeX < 0)
+            windowLeft += previousWidth - windowWidth;
+
+        if (resizeY < 0)
+            windowTop += previousHeight - windowHeight;
     }
 
-    void stopDrag() {
+    boolean stopDrag() {
+        var resized = dragScale != null && !windowScale.equals(dragScale);
+
         dragOffset = null;
+        dragScale = null;
+
+        return resized;
     }
 
-    Icon pick(int x, int y) {
+    Icon pick(float x, float y) {
         for (var icon : icons.reversed()) {
             if (icon != held && icon.contains(x, y))
                 return icon;
@@ -225,12 +329,12 @@ class AstralStorageView {
             animate(icon);
     }
 
-    float horizontal(int x) {
-        return 2F * (x - field.left()) / field.width() - 1F;
+    float horizontal(float x) {
+        return windowWidth == 2 * paddingX ? 0F : 2F * (x - windowLeft - paddingX) / (windowWidth - 2 * paddingX) - 1F;
     }
 
-    float vertical(int y) {
-        return 1F - 2F * (y - field.top()) / field.height();
+    float vertical(float y) {
+        return windowHeight == 2 * PADDING_Y ? 0F : 1F - 2F * (y - windowTop - PADDING_Y) / (windowHeight - 2 * PADDING_Y);
     }
 
     private static double project(double x, double y) {
@@ -240,7 +344,7 @@ class AstralStorageView {
         return (Math.sqrt(Math.max(0D, base + offset)) - Math.sqrt(Math.max(0D, base - offset))) / 2D;
     }
 
-    private int clampPosition(int position, int size, int screenSize) {
+    private float clampPosition(float position, float size, int screenSize) {
         return moved ? Mth.clamp(position, MARGIN - size, screenSize - MARGIN)
                 : Mth.clamp(position, MARGIN, screenSize - size - MARGIN);
     }
@@ -248,31 +352,30 @@ class AstralStorageView {
     private void layout(AbstractContainerScreen<?> screen, ItemStack satchel, double radius) {
         var bounds = tooltip.bounds;
         var size = (float) Mth.smoothstep(resize);
-        var targetWidth = Math.min(windowWidth, screen.width - 2 * MARGIN);
-        var targetHeight = Math.min(windowHeight, screen.height - 2 * MARGIN);
 
-        windowLeft = clampPosition(windowLeft, targetWidth, screen.width);
-        windowTop = clampPosition(windowTop, targetHeight, screen.height);
+        if (windowWidth > screen.width - 2 * MARGIN || windowHeight > screen.height - 2 * MARGIN)
+            setWindowScale(windowScale.width(), windowScale.height());
+
+        windowLeft = clampPosition(windowLeft, windowWidth, screen.width);
+        windowTop = clampPosition(windowTop, windowHeight, screen.height);
 
         left = Mth.lerp(size, bounds.left(), windowLeft);
         top = Mth.lerp(size, bounds.top(), windowTop);
-        width = Mth.lerp(size, bounds.width(), targetWidth);
-        height = Mth.lerp(size, bounds.height(), targetHeight);
+        width = Mth.lerp(size, bounds.width(), windowWidth);
+        height = Mth.lerp(size, bounds.height(), windowHeight);
 
-        var area = new ScreenRectangle(windowLeft + PADDING, windowTop + PADDING, targetWidth - 2 * PADDING, targetHeight - 2 * PADDING);
         var contents = AstralSatchelItem.getEntries(satchel);
 
-        if (contents != entries || radius != this.radius || !area.equals(field)) {
+        if (contents != entries || radius != this.radius) {
             var previous = held;
 
             held = null;
-            field = area;
             this.radius = radius;
 
             icons.clear();
 
             for (var entry : contents) {
-                var icon = project(entry);
+                var icon = new Icon(entry);
 
                 icons.add(icon);
 
@@ -287,18 +390,6 @@ class AstralStorageView {
 
             entries = contents;
         }
-    }
-
-    private Icon project(Entry entry) {
-        var position = AstralSatchelItem.clamp(entry.position(), radius);
-
-        var x = position.x / (radius - 1D);
-        var y = position.y / (radius - 1D);
-
-        var px = field.left() + (int) Math.round((1D + project(x, y)) * field.width() / 2D);
-        var py = field.top() + (int) Math.round((1D - project(y, x)) * field.height() / 2D);
-
-        return new Icon(entry, px, py);
     }
 
     private void animateChanges() {
@@ -316,7 +407,7 @@ class AstralStorageView {
         }
 
         for (var removed : previous.values())
-            animate(project(removed));
+            animate(new Icon(removed));
     }
 
     private void animate(Icon icon) {
@@ -325,7 +416,7 @@ class AstralStorageView {
         for (var i = 0; i < sparks.length; i++)
             sparks[i] = AstralFX.randomInSphere(24D);
 
-        animations.put(icon.entry.id(), new ItemAnimation(lastFrame, icon.x - field.left(), icon.y - field.top(), sparks));
+        animations.put(icon.entry.id(), new ItemAnimation(lastFrame, icon, sparks));
     }
 
     float getItemScale(UUID id) {
@@ -334,23 +425,23 @@ class AstralStorageView {
         return animation == null ? 1F : 1F + 0.2F * Mth.square(Mth.sin(Mth.PI * animation.progress(lastFrame)));
     }
 
-    Vector2i freePosition() {
-        var result = new Vector2i(field.left() + field.width() / 2, field.top() + field.height() / 2);
+    Vector2f freePosition() {
+        var result = new Vector2f(windowLeft + windowWidth / 2F, windowTop + windowHeight / 2F);
 
         if (icons.isEmpty())
             return result;
 
-        var best = 0;
+        var best = 0F;
 
         var random = new LegacyRandomSource(icons.size());
 
-        for (var i = 0; i < width * height / (16 * 16); i++) {
-            var x = field.left() + random.nextInt(field.width());
-            var y = field.top() + random.nextInt(field.height());
-            var gap = Integer.MAX_VALUE;
+        for (var i = 0; i < width * height / (ICON_SIZE * ICON_SIZE); i++) {
+            var x = windowLeft + paddingX + random.nextFloat() * (windowWidth - 2 * paddingX);
+            var y = windowTop + PADDING_Y + random.nextFloat() * (windowHeight - 2 * PADDING_Y);
+            var gap = Float.MAX_VALUE;
 
             for (var icon : icons)
-                gap = Math.min(gap, Mth.square(x - icon.x) + Mth.square(y - icon.y));
+                gap = Math.min(gap, Mth.square(x - icon.x()) + Mth.square(y - icon.y()));
 
             if (gap > best) {
                 best = gap;
@@ -362,7 +453,7 @@ class AstralStorageView {
         return result;
     }
 
-    void render(GuiGraphics graphics, AbstractContainerScreen<?> screen, ItemStack satchel, int mouseX, int mouseY) {
+    void render(GuiGraphics graphics, AbstractContainerScreen<?> screen, ItemStack satchel, int mouseX, int mouseY, int distributed) {
         var now = System.nanoTime();
         var delta = (now - lastFrame) / 1.0E9F;
         var step = delta / 0.9F;
@@ -466,8 +557,8 @@ class AstralStorageView {
 
             var projection = RenderSystem.getProjectionMatrix();
             var sorting = RenderSystem.getVertexSorting();
-            var sceneLeft = field.left() + (field.width() - sceneWidth) / 2F;
-            var sceneTop = field.top() + (field.height() - sceneHeight) / 2F;
+            var sceneLeft = windowLeft + (windowWidth - sceneWidth) / 2F;
+            var sceneTop = windowTop + (windowHeight - sceneHeight) / 2F;
 
             opening.clear(Minecraft.ON_OSX);
             opening.bindWrite(true);
@@ -511,10 +602,10 @@ class AstralStorageView {
         pose.popPose();
 
         if (held != null)
-            renderHeld(graphics, palette, mouseX, mouseY);
+            renderHeld(graphics, palette, mouseX, mouseY, held.entry.amount() - distributed);
     }
 
-    private void renderHeld(GuiGraphics graphics, AstralPalette palette, int x, int y) {
+    private void renderHeld(GuiGraphics graphics, AstralPalette palette, int x, int y, int amount) {
         var pose = graphics.pose();
 
         pose.pushPose();
@@ -534,7 +625,7 @@ class AstralStorageView {
         RenderSystem.disableBlend();
 
         renderItem(graphics, held.entry, x, y);
-        renderCount(graphics, held.entry.amount(), x, y, 0F, true);
+        renderCount(graphics, amount, x, y, 0F, true);
 
         graphics.flush();
 
@@ -559,7 +650,7 @@ class AstralStorageView {
 
         animations.values().removeIf(animation -> animation.progress(lastFrame) >= 1F);
 
-        hovered = isReady() ? pick(mouseX, mouseY) : null;
+        hovered = isReady() && !isDragging() ? pick(mouseX, mouseY) : null;
 
         if (icons.isEmpty() && animations.isEmpty())
             return;
@@ -572,55 +663,45 @@ class AstralStorageView {
         pose.last().pose().scale(1F, 1F, 0.25F);
 
         renderHighlights(graphics, palette, time, focus == null ? stack : focus.entry.stack(),
-                focus == null ? mouseX : focus.x, focus == null ? mouseY : focus.y);
+                focus == null ? mouseX : focus.x(), focus == null ? mouseY : focus.y());
 
         pose.translate(0F, 0F, 16F);
         pose.last().pose().scale(1F, 1F, step / 40F);
-
-        if (held != null) {
-            graphics.setColor(0.4F, 0.4F, 0.4F, 0.4F);
-            graphics.renderItem(held.entry.stack(), held.x - 8, held.y - 8);
-            graphics.setColor(1F, 1F, 1F, 1F);
-
-            pose.translate(0F, 0F, 40F);
-        }
 
         for (var icon : icons) {
             if (icon == held)
                 continue;
 
-            renderItem(graphics, icon.entry, icon.x, icon.y);
+            renderItem(graphics, icon.entry, icon.x(), icon.y());
 
             if (opening != null)
                 opening.bindWrite(true);
 
             if (icon != hovered)
-                renderCount(graphics, icon.entry.amount(), icon.x, icon.y, windowLeft, false);
+                renderCount(graphics, icon.entry.amount(), icon.x(), icon.y(), windowLeft, false);
 
             pose.translate(0F, 0F, 40F);
         }
 
         if (hovered != null)
-            renderCount(graphics, hovered.entry.amount(), hovered.x, hovered.y, windowLeft, true);
+            renderCount(graphics, hovered.entry.amount(), hovered.x(), hovered.y(), windowLeft, true);
 
         graphics.flush();
 
         pose.popPose();
     }
 
-    private void renderItem(GuiGraphics graphics, Entry entry, int x, int y) {
+    private void renderItem(GuiGraphics graphics, Entry entry, float x, float y) {
         var scale = getItemScale(entry.id());
         var pose = graphics.pose();
 
-        if (scale != 1F) {
-            pose.pushPose();
-            pose.last().pose().scaleAround(scale, scale, 1F, x, y, 0F);
-        }
+        pose.pushPose();
+        pose.translate(x, y, 0F);
+        pose.last().pose().scale(scale, scale, 1F);
 
-        graphics.renderItem(entry.stack(), x - 8, y - 8);
+        graphics.renderItem(entry.stack(), -8, -8);
 
-        if (scale != 1F)
-            pose.popPose();
+        pose.popPose();
     }
 
     private void renderSky(Matrix4f viewport, AstralPalette palette, double ticks) {
@@ -671,7 +752,7 @@ class AstralStorageView {
         return palette == AstralPalette.GOLDEN ? 0xFFB840 : AstralSpaceRenderer.getGlowColor(stack, MC.getItemRenderer().getModel(stack, MC.level, MC.player, 0));
     }
 
-    private void renderHighlights(GuiGraphics graphics, AstralPalette palette, double time, ItemStack focus, int startX, int startY) {
+    private void renderHighlights(GuiGraphics graphics, AstralPalette palette, double time, ItemStack focus, float startX, float startY) {
         var matrix = graphics.pose().last().pose();
         var links = new ArrayList<ConstellationLine>();
 
@@ -682,19 +763,22 @@ class AstralStorageView {
         var glow = AstralSprites.begin(AstralSprites.STAR_GLOW);
 
         for (var icon : icons) {
-            var stack = icon.entry.stack();
-            var matches = icon != held && ItemStack.isSameItemSameComponents(stack, focus);
+            if (icon == held)
+                continue;
 
-            AstralSprites.quad(glow, matrix, icon.x, icon.y, 1F, RIGHT, UP, matches ? 18F : 14F, 0F, glowColor(stack, palette), matches ? 225 : 120);
+            var stack = icon.entry.stack();
+            var matches = ItemStack.isSameItemSameComponents(stack, focus);
+
+            AstralSprites.quad(glow, matrix, icon.x(), icon.y(), 1F, RIGHT, UP, matches ? 18F : 14F, 0F, glowColor(stack, palette), matches ? 225 : 120);
 
             if (matches)
-                ConstellationLine.addGuiLink(links, startX, startY, icon.x, icon.y, icon.x);
+                ConstellationLine.addGuiLink(links, startX, startY, icon.x(), icon.y(), icon.x());
         }
 
         for (var animation : animations.values()) {
             var light = Mth.sin(Mth.PI * animation.progress(lastFrame));
 
-            AstralSprites.quad(glow, matrix, field.left() + animation.x, field.top() + animation.y, 1F, RIGHT, UP,
+            AstralSprites.quad(glow, matrix, animation.icon.x(), animation.icon.y(), 1F, RIGHT, UP,
                     14F + 10F * light, 0F, palette.stars().links().primary().getARGB(), (int) (220F * light));
         }
 
@@ -716,8 +800,8 @@ class AstralStorageView {
         for (var animation : animations.values()) {
             var t = animation.progress(lastFrame);
             var travel = t * (2F - t);
-            var x = field.left() + animation.x;
-            var y = field.top() + animation.y;
+            var x = animation.icon.x();
+            var y = animation.icon.y();
 
             for (var spark : animation.sparks)
                 AstralSprites.quad(sparks, matrix, x + spark.x * travel, y + spark.y * travel, 1F,
@@ -727,8 +811,8 @@ class AstralStorageView {
         AstralSprites.end(sparks);
     }
 
-    private static void renderCount(GuiGraphics graphics, int amount, int x, int y, float left, boolean hovered) {
-        if (amount <= 1)
+    private static void renderCount(GuiGraphics graphics, int amount, float x, float y, float left, boolean hovered) {
+        if (amount == 1)
             return;
 
         var text = AstralTooltip.formatCount(amount, hovered);
@@ -740,7 +824,7 @@ class AstralStorageView {
         pose.pushPose();
         pose.translate(0F, 0F, 170F);
 
-        AstralTooltip.drawCount(graphics, text, Math.max(left, x + 9 - textWidth * scale), y + 9 - MC.font.lineHeight * scale, scale, 0xFFFFFF, 1F);
+        AstralTooltip.drawCount(graphics, text, Math.max(left, x + 9 - textWidth * scale), y + 9 - MC.font.lineHeight * scale, scale, amount == 0 ? 0xFFFF55 : 0xFFFFFF, 1F);
 
         pose.popPose();
     }

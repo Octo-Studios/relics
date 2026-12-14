@@ -25,7 +25,7 @@ public class AstralMotion {
     private static final float BIRTH_DURATION = 0.24F;
     private static final float FLY_DURATION = 0.48F;
     private static final float PULSE_DURATION = 0.28F;
-    public static final float DEPOSIT_DURATION = 0.4F;
+    private static final float DEPOSIT_DURATION = 0.4F;
     public static final float CHANGE_DURATION = 0.85F;
     public static final float TICK_DELTA = 0.05F;
     public static final double ATTRACT_MIN_SPEED = 0.7D;
@@ -40,6 +40,7 @@ public class AstralMotion {
     private static final Map<UUID, Vec3> OFFSETS = new HashMap<>();
     private static final Map<UUID, Vec3> PREVIOUS_OFFSETS = new HashMap<>();
     private static final Map<UUID, Change> CHANGES = new HashMap<>();
+    private static final List<Deposit> DEPOSITS = new ArrayList<>();
     private static final List<Flyer> FLYERS = new ArrayList<>();
 
     private static final List<MergePair> ATTRACTIONS = new ArrayList<>();
@@ -49,9 +50,29 @@ public class AstralMotion {
     private static Map<UUID, AstralSatchelItem.Entry> entriesById = Map.of();
     private static boolean infiniteStacks;
 
-    public record Change(long born, int amount, Vec3 position, Vec3 source) {
+    public record Change(long born, long updated, int amount, Vec3 position, float initialPulse) {
+        private Change(long now, int amount, Vec3 position) {
+            this(now, now, amount, position, 0F);
+        }
+
         public float age() {
-            return (System.nanoTime() - born) / 1.0E9F - (source == null ? 0F : DEPOSIT_DURATION);
+            return (System.nanoTime() - born) / 1.0E9F;
+        }
+
+        public float opacity() {
+            return 1F - (System.nanoTime() - updated) / 1.0E9F / CHANGE_DURATION;
+        }
+
+        private float pulse(long now) {
+            var progress = Mth.clamp((now - updated) / 1.0E9F / PULSE_DURATION, 0F, 1F);
+
+            return initialPulse * Mth.square(1F - progress) + (amount > 0 ? 0.08F : -0.06F) * Mth.sin(Mth.PI * progress);
+        }
+    }
+
+    public record Deposit(UUID id, long born, int amount, Vec3 source, Vec3 position) {
+        public float progress() {
+            return Math.min(1F, (System.nanoTime() - born) / 1.0E9F / DEPOSIT_DURATION);
         }
     }
 
@@ -115,6 +136,7 @@ public class AstralMotion {
         OFFSETS.clear();
         PREVIOUS_OFFSETS.clear();
         CHANGES.clear();
+        DEPOSITS.clear();
         FLYERS.clear();
 
         ATTRACTIONS.clear();
@@ -161,7 +183,24 @@ public class AstralMotion {
         if (SLIDES.values().removeIf(slide -> slide.progress() >= 1F))
             findAttractions(entries, infiniteStacks);
 
-        CHANGES.values().removeIf(change -> change.age() >= CHANGE_DURATION);
+        CHANGES.values().removeIf(change -> change.opacity() <= 0F);
+        DEPOSITS.removeIf(deposit -> {
+            var change = CHANGES.get(deposit.id());
+
+            if (!entriesById.containsKey(deposit.id()) || change != null && change.amount() < 0 && change.born() >= deposit.born())
+                return true;
+
+            if (deposit.progress() < 1F)
+                return false;
+
+            if (change != null && change.amount() > 0)
+                CHANGES.put(deposit.id(), new Change(change.born(), now, change.amount() + deposit.amount(), change.position(), change.pulse(now)));
+            else
+                CHANGES.put(deposit.id(), new Change(now, deposit.amount(), deposit.position()));
+
+            return true;
+        });
+
         FLYERS.removeIf(flyer -> (now - flyer.born()) / 1.0E9F > FLY_DURATION);
 
         var ready = attract(now, AstralSpace.isActive());
@@ -223,7 +262,7 @@ public class AstralMotion {
             var position = getPosition(old, 1F);
 
             FLYERS.add(new Flyer(old.stack(), position, now));
-            CHANGES.put(old.id(), new Change(now, -old.amount(), position, null));
+            CHANGES.put(old.id(), new Change(now, -old.amount(), position));
             SLIDES.remove(old.id());
         }
 
@@ -256,12 +295,18 @@ public class AstralMotion {
             var merged = pending != null && !current.containsKey(pending.pair().second());
             var position = getPosition(entry, 1F);
 
+            if (amount > 0 && !merged) {
+                DEPOSITS.add(new Deposit(entry.id(), now, amount, handPosition(1F), position));
+
+                continue;
+            }
+
             if (amount < 0)
                 FLYERS.add(new Flyer(entry.stack(), position, now));
-            else if (merged)
+            else
                 AstralFX.flash(position);
 
-            CHANGES.put(entry.id(), new Change(now, amount, position, amount > 0 && !merged ? handPosition(1F) : null));
+            CHANGES.put(entry.id(), new Change(now, amount, position));
         }
 
         PENDING.values().removeIf(merge -> !current.containsKey(merge.pair().first()) || !current.containsKey(merge.pair().second()));
@@ -375,6 +420,10 @@ public class AstralMotion {
         return CHANGES.values();
     }
 
+    public static List<Deposit> getDeposits() {
+        return DEPOSITS;
+    }
+
     public static float getBirth(AstralSatchelItem.Entry entry) {
         var born = BIRTHS.get(entry.id());
 
@@ -393,12 +442,7 @@ public class AstralMotion {
     public static float getPulse(UUID id) {
         var change = CHANGES.get(id);
 
-        if (change == null)
-            return 1F;
-
-        var progress = Mth.clamp(change.age() / PULSE_DURATION, 0F, 1F);
-
-        return 1F + (change.amount() > 0 ? 0.08F : -0.06F) * Mth.sin(Mth.PI * progress);
+        return change == null ? 1F : 1F + change.pulse(System.nanoTime());
     }
 
     public static float getSlideEnergy(UUID id) {

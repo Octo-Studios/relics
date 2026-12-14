@@ -2,7 +2,9 @@ package it.hurts.sskirillss.relics.network.packets.item.astral_satchel;
 
 import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
+import it.hurts.sskirillss.relics.init.RelicsDataComponents;
 import it.hurts.sskirillss.relics.items.AstralSatchelItem;
+import it.hurts.sskirillss.relics.items.AstralSatchelItem.WindowScale;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
@@ -48,16 +50,32 @@ public record C2SManageAstralSatchel(int container, int slot, Action action, int
     }
 
     public void apply(Player player) {
+        if (action == Action.CLOSE) {
+            if (!AstralSatchelItem.isActive(player))
+                AstralSatchelItem.setOpenSlot(player, -1);
+
+            return;
+        }
+
         var source = DescriptionUtils.getEditableRelicSlot(player, container, slot);
 
         if (!AstralSatchelItem.canManage(player, source) || !Float.isFinite(x) || !Float.isFinite(y))
+            return;
+
+        AstralSatchelItem.setOpenSlot(player, source.getContainerSlot());
+
+        if (action == Action.OPEN)
             return;
 
         var menu = DescriptionUtils.getContainerMenu(player);
         var satchel = source.getItem();
         var placing = action == Action.PLACE || action == Action.PLACE_ONE;
 
-        if (action == Action.COLLECT) {
+        if (action == Action.RESIZE) {
+            var area = AstralSatchelItem.getMaxWindowArea(player, satchel);
+
+            satchel.set(RelicsDataComponents.ASTRAL_SATCHEL_WINDOW_SCALE, WindowScale.fit(x, y, area));
+        } else if (action == Action.COLLECT) {
             if (entry == null)
                 return;
 
@@ -99,6 +117,6 @@ public record C2SManageAstralSatchel(int container, int slot, Action action, int
     }
 
     public enum Action {
-        PICKUP, PICKUP_ONE, QUICK_MOVE, PLACE, PLACE_ONE, CLONE, SWAP, THROW_ONE, THROW_STACK, COLLECT
+        PICKUP, PICKUP_ONE, QUICK_MOVE, PLACE, PLACE_ONE, CLONE, SWAP, THROW_ONE, THROW_STACK, COLLECT, OPEN, CLOSE, RESIZE
     }
 }

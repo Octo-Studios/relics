@@ -582,6 +582,23 @@
   "relics.description.shield_of_retaliation.ability.retaliation.statistic.targets_stunned": "Targets Stunned",
   "relics.description.shield_of_retaliation.ability.retaliation.statistic.projectiles_reflected": "Projectiles Reflected",
 
+  "item.relics.astral_satchel": "Astral Satchel",
+  "relics.description.astral_satchel.description": "The inner dimensions of this relic are many times greater than its outer dimensions. The owner can enter its subspace on their own, move freely among the stars, and store their belongings there.",
+  "relics.description.astral_satchel.ability.subspace": "Subspace",
+  "relics.description.astral_satchel.ability.subspace.description": "Pressing RMB allows the relic bearer to enter a subspace with a radius of %1$s blocks. Items dropped there remain stored in the satchel. Pressing LMB on an item pushes it away, while pressing RMB returns it to the inventory. Using the satchel again allows the bearer to leave the subspace.",
+  "relics.description.astral_satchel.ability.subspace.rank_modifier.emergency_exit": "When the relic bearer takes lethal damage in the subspace, the satchel returns them to the world, preventing their death and granting them immortality for %4$s seconds. Once triggered, the satchel goes on cooldown for %2$s seconds, temporarily preventing any interaction with it.",
+  "relics.description.astral_satchel.ability.subspace.rank_modifier.storage_management": "Pressing RMB on the satchel in the inventory opens a window that allows the bearer to store, move, and retrieve items without entering the subspace. The window can be resized both horizontally and vertically to fit up to %3$s items without overlap.",
+  "relics.description.astral_satchel.ability.subspace.rank_modifier.infinite_stacks": "The maximum stack size in the subspace increases to 1000000000. Pressing RMB while holding Shift withdraws as many items from the stack as will fit in the inventory.",
+  "relics.description.astral_satchel.ability.subspace.experience_source.storing": "+0.1 experience for each item placed in the subspace.",
+  "relics.description.astral_satchel.ability.subspace.experience_source.movement": "+1 experience for each second spent moving in the subspace",
+  "relics.description.astral_satchel.ability.subspace.statistic.stored_items": "Items Stored",
+  "relics.description.astral_satchel.ability.subspace.statistic.withdrawn_items": "Items Withdrawn",
+  "relics.description.astral_satchel.ability.subspace.statistic.subspace_visits": "Subspace Visits",
+  "relics.description.astral_satchel.ability.subspace.statistic.subspace_duration": "Time Spent in the Subspace",
+  "relics.description.astral_satchel.ability.subspace.statistic.prevented_deaths": "Deaths Prevented",
+  "relics.message.astral_satchel.inventory_full": "Not enough space in the inventory",
+  "relics.message.astral_satchel.contents_too_large": "The satchel's item data limit has been exceeded",
+
   "item.relics.relic_experience_bottle": "Relic Experience Bottle",
   "item.relics.golden_tooth": "Golden Tooth",
   "item.relics.pet_bone": "Pet Bone",
@@ -622,8 +639,6 @@
   "command.relics.base.not_relic": "The item in your hand must be a relic!",
 
   "info.relics.researching.wrong_container": "Working with a relic in this inventory is not possible. Move the item to the player's main inventory and try again.",
-
-  "relics.message.astral_satchel.contents_too_large": "The satchel cannot hold that much item data",
 
   "key.relics.research_relic": "Research Relic Under Cursor",
   "key.relics.active_abilities_list": "Active Abilities Menu"

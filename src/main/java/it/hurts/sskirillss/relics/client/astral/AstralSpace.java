@@ -14,6 +14,7 @@ import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
@@ -105,15 +106,21 @@ public class AstralSpace {
         if (!scene || phase != Phase.NONE)
             return;
 
+        beginExit();
+        syncCamera();
+
+        NetworkHandler.sendToServer(new C2SSetAstralSatchelActive(false, -1));
+    }
+
+    public static void beginExit() {
+        if (!isActive())
+            return;
+
         setPhase(Phase.EXIT);
 
         released = true;
 
         echo();
-
-        syncCamera();
-
-        NetworkHandler.sendToServer(new C2SSetAstralSatchelActive(false, -1));
     }
 
     private static void hardExit() {
@@ -139,8 +146,16 @@ public class AstralSpace {
     }
 
     private static void setPhase(Phase value) {
+        var now = System.nanoTime();
+
+        if (phase == Phase.ENTER && value == Phase.EXIT) {
+            var remaining = (long) (TRANSITION_DURATION * 1.0E9F) - (now - phaseStart);
+
+            phaseStart = now - Math.max(0L, remaining);
+        } else
+            phaseStart = now;
+
         phase = value;
-        phaseStart = System.nanoTime();
     }
 
     private static void beginScene() {
@@ -299,6 +314,8 @@ public class AstralSpace {
 
         if (wish.lengthSqr() > 1.0E-6D)
             velocity = velocity.add(wish.normalize().scale(speed));
+        else if (velocity.lengthSqr() < Mth.square(LivingEntity.MIN_MOVEMENT_DISTANCE))
+            velocity = Vec3.ZERO;
 
         camera = AstralSatchelItem.clamp(previousCamera.add(velocity), radius);
 

@@ -159,14 +159,9 @@ public class AstralFX {
             AstralSprites.quad(sparks, matrix, point.x, point.y, point.z, right, up, spark.size() * (1F - t), 0F, tint, (int) (255F * (1F - t)));
         }
 
-        for (var change : AstralMotion.getChanges()) {
-            var age = change.age();
-
-            if (age >= 0F)
-                continue;
-
-            var t = 1F + age / AstralMotion.DEPOSIT_DURATION;
-            var point = change.source().lerp(change.position(), t).add(0D, 1.6D * t * (1F - t), 0D);
+        for (var deposit : AstralMotion.getDeposits()) {
+            var t = deposit.progress();
+            var point = deposit.source().lerp(deposit.position(), t).add(0D, 1.6D * t * (1F - t), 0D);
 
             AstralSprites.quad(sparks, matrix, point.x, point.y, point.z, right, up, 0.26F, 0F, tint, 255);
         }

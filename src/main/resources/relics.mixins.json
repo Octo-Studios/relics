@@ -14,13 +14,16 @@
     "PiglinAiMixin",
     "PlayerMixin",
     "ScreenMixin",
+    "ServerGamePacketListenerImplMixin",
     "compat.lithium.ChunkAwareBlockCollisionSweeperMixin",
     "compat.sophisticatedbackpacks.BackpackItemMixin",
     "compat.sophisticatedcore.StorageContainerMenuBaseMixin"
   ],
   "minVersion": "0.8",
   "client": [
+    "AbstractContainerScreenMixin",
     "CameraMixin",
+    "CreativeModeInventoryScreenMixin",
     "GameRendererMixin",
     "GuiGraphicsMixin",
     "ItemClientMixin",

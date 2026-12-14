@@ -14,8 +14,10 @@ import it.hurts.sskirillss.relics.items.relics.back.GhostlyMantleItem;
 import it.hurts.sskirillss.relics.items.relics.feet.CutGlassBootItem;
 import it.hurts.sskirillss.relics.items.relics.ring.RingOfTheSevenDeadlySinsItem;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -114,6 +116,8 @@ public class RelicsDataComponents {
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<PetBoneItem.PetBoneData>> PET_BONE_DATA = RelicsDataComponents.construct("pet_bone/data", PetBoneItem.PetBoneData.CODEC);
 
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<List<AstralSatchelItem.Entry>>> ASTRAL_SATCHEL_ENTRIES = RelicsDataComponents.construct("astral_satchel/entries", Codec.list(AstralSatchelItem.Entry.CODEC));
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<AstralSatchelItem.WindowScale>> ASTRAL_SATCHEL_WINDOW_SCALE = RelicsDataComponents.construct("astral_satchel/window_scale", AstralSatchelItem.WindowScale.CODEC);
+    public static final DeferredHolder<DataComponentType<?>, DataComponentType<Map<Item, AstralSatchelItem.Withdrawal>>> ASTRAL_SATCHEL_WITHDRAWALS = RelicsDataComponents.construct("astral_satchel/withdrawals", Codec.unboundedMap(BuiltInRegistries.ITEM.byNameCodec(), AstralSatchelItem.Withdrawal.CODEC));
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Vec3>> ASTRAL_SATCHEL_RETURN_POSITION = RelicsDataComponents.construct("astral_satchel/return_position", Vec3.CODEC);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> ASTRAL_SATCHEL_COOLDOWN = RelicsDataComponents.construct("astral_satchel/cooldown", Codec.INT);
     public static final DeferredHolder<DataComponentType<?>, DataComponentType<Integer>> ASTRAL_SATCHEL_COOLDOWN_DURATION = RelicsDataComponents.construct("astral_satchel/cooldown_duration", Codec.INT);

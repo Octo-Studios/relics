@@ -503,7 +503,7 @@ public class ConstellationRenderer {
             return new ConstellationLine(from, to, new Vector3f(), run / length, rise / length, steps, pulseOffset);
         }
 
-        public static void addGuiLink(List<ConstellationLine> lines, int x, int y, int toX, int toY, float pulseOffset) {
+        public static void addGuiLink(List<ConstellationLine> lines, float x, float y, float toX, float toY, float pulseOffset) {
             if (x == toX && y == toY)
                 return;
 

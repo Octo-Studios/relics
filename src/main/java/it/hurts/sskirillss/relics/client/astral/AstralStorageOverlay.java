@@ -2,6 +2,7 @@ package it.hurts.sskirillss.relics.client.astral;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import it.hurts.sskirillss.relics.Relics;
+import it.hurts.sskirillss.relics.api.events.utility.ContainerSlotClickEvent;
 import it.hurts.sskirillss.relics.init.RelicsHotkeys;
 import it.hurts.sskirillss.relics.items.AstralSatchelItem;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
@@ -16,6 +17,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.inventory.ClickType;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
@@ -42,7 +44,7 @@ public class AstralStorageOverlay {
     private final AbstractContainerScreen<?> screen;
     private final Slot slot;
     private final AstralStorageView view;
-    private final Map<Integer, Slot> dragSlots = new LinkedHashMap<>();
+    private final Map<Slot, Slot> dragSlots = new LinkedHashMap<>();
 
     private boolean overField;
     private ScreenEvent.MouseButtonPressed.Pre inventoryPress;
@@ -54,6 +56,8 @@ public class AstralStorageOverlay {
         this.screen = screen;
         this.slot = slot;
         this.view = new AstralStorageView(screen, slot.getItem(), x, y, hoveredTooltip);
+
+        sendWindowAction(Action.OPEN);
     }
 
     public static boolean isMouseOver() {
@@ -69,9 +73,7 @@ public class AstralStorageOverlay {
         graphics.pose().last().pose().scale(scale, scale, 1F);
     }
 
-    private static Slot hoveredSlot(AbstractContainerScreen<?> screen) {
-        var slot = screen.getSlotUnderMouse();
-
+    public static Slot resolveSlot(AbstractContainerScreen<?> screen, Slot slot) {
         if (slot instanceof CreativeModeInventoryScreen.SlotWrapper wrapper)
             return wrapper.target;
 
@@ -94,6 +96,7 @@ public class AstralStorageOverlay {
         if (active == null)
             return;
 
+        active.sendWindowAction(Action.CLOSE);
         active.view.release();
 
         active = null;
@@ -120,24 +123,24 @@ public class AstralStorageOverlay {
         var graphics = event.getGuiGraphics();
         var pose = graphics.pose();
 
-        if (!active.dragSlots.isEmpty() && active.view.getHeld() != null) {
-            if (!active.view.contains(x, y))
-                active.addDragSlot(hoveredSlot(screen));
+        var held = active.view.getHeld();
+        var distributed = 0;
 
-            active.renderDistribution(graphics);
-        }
+        if (held != null)
+            for (var target : active.dragSlots.values())
+                distributed += Math.max(0, held.entry().distributionCount(target, active.dragSlots.size(), button == 1));
 
         pose.pushPose();
         pose.translate(-screen.getGuiLeft(), -screen.getGuiTop(), 0F);
 
-        active.view.render(graphics, screen, active.slot.getItem(), x, y);
+        active.view.render(graphics, screen, active.slot.getItem(), x, y, distributed);
 
         pose.popPose();
 
         if (active.view.isClosed())
             close();
         else
-            active.overField = active.view.contains(x, y);
+            active.overField = active.view.isDragging() || active.view.contains(x, y);
     }
 
     @SubscribeEvent(priority = EventPriority.LOWEST)
@@ -170,12 +173,13 @@ public class AstralStorageOverlay {
         if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen))
             return;
 
-        var x = Mth.floor(event.getMouseX());
-        var y = Mth.floor(event.getMouseY());
+        var x = (float) event.getMouseX();
+        var y = (float) event.getMouseY();
 
         var click = event.getButton();
         var carried = screen.getMenu().getCarried();
-        var source = hoveredSlot(screen);
+        var hovered = screen.getSlotUnderMouse();
+        var source = resolveSlot(screen, hovered);
 
         var same = active != null && source == active.slot;
         var overWindow = active != null && active.view.contains(x, y);
@@ -194,7 +198,7 @@ public class AstralStorageOverlay {
             else {
                 close();
 
-                active = new AstralStorageOverlay(screen, source, x, y);
+                active = new AstralStorageOverlay(screen, source, Mth.floor(x), Mth.floor(y));
             }
 
             button = click;
@@ -221,7 +225,7 @@ public class AstralStorageOverlay {
                 return;
 
             if (!overWindow) {
-                active.addDragSlot(source);
+                active.addDragSlot(hovered, source);
 
                 return;
             }
@@ -258,7 +262,7 @@ public class AstralStorageOverlay {
                         active.send(Action.PICKUP, entry.id(), x, y);
                 }
             } else if (click == 0)
-                active.view.startDrag(x, y);
+                active.view.startDrag(x, y, held == null && carried.isEmpty());
 
             return;
         }
@@ -273,8 +277,7 @@ public class AstralStorageOverlay {
             return;
         }
 
-        if (active.view.isReady() && click == 0 && Screen.hasShiftDown() && source != null && source.container == MC.player.getInventory()
-                && source.hasItem() && !(source.getItem().getItem() instanceof AstralSatchelItem)) {
+        if (active.view.isReady() && click == 0 && Screen.hasShiftDown() && !same && source != null && source.container == MC.player.getInventory() && source.hasItem()) {
             var point = active.view.freePosition();
 
             button = click;
@@ -285,41 +288,32 @@ public class AstralStorageOverlay {
         }
     }
 
-    private void addDragSlot(Slot target) {
+    private void addDragSlot(Slot hovered, Slot target) {
         var entry = view.getHeld().entry();
 
         if (target != null && target != slot && target.container == MC.player.getInventory() && target.isActive() && !target.isFake()
                 && screen.getMenu().canDragTo(target) && entry.amount() > dragSlots.size() && entry.distributionCount(target, 1, button == 1) > 0)
-            dragSlots.put(target.index, screen.getSlotUnderMouse());
+            dragSlots.put(hovered, target);
     }
 
-    private void renderDistribution(GuiGraphics graphics) {
-        var entry = view.getHeld().entry();
-        var pose = graphics.pose();
+    public static ItemStack previewDistribution(GuiGraphics graphics, Slot slot, ItemStack stack) {
+        if (active == null || active.dragSlots.isEmpty())
+            return stack;
 
-        pose.pushPose();
-        pose.translate(0F, 0F, 110F);
+        var target = active.dragSlots.get(slot);
 
-        for (var target : dragSlots.values()) {
-            var count = entry.distributionCount(target, dragSlots.size(), button == 1);
+        if (target == null || active.view.getHeld() == null)
+            return stack;
 
-            if (count <= 0)
-                continue;
+        var entry = active.view.getHeld().entry();
+        var count = entry.distributionCount(target, active.dragSlots.size(), button == 1);
 
-            graphics.fill(target.x, target.y, target.x + 16, target.y + 16, 0x80FFFFFF);
+        if (count <= 0)
+            return stack;
 
-            if (!target.hasItem())
-                graphics.renderItem(entry.stack(), target.x, target.y);
+        graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, 100, 0x80FFFFFF);
 
-            pose.pushPose();
-            pose.translate(0F, 0F, 200F);
-
-            AstralTooltip.drawCount(graphics, "+" + count, target.x, target.y, 0.75F, 0xFFFFFF, 1F);
-
-            pose.popPose();
-        }
-
-        pose.popPose();
+        return entry.stack().copyWithCount(stack.getCount() + count);
     }
 
     @SubscribeEvent(priority = EventPriority.HIGHEST)
@@ -337,8 +331,17 @@ public class AstralStorageOverlay {
             return;
         }
 
-        if (active != null)
-            active.view.drag(Mth.floor(event.getMouseX()), Mth.floor(event.getMouseY()));
+        if (active != null) {
+            var x = event.getMouseX();
+            var y = event.getMouseY();
+
+            if (!active.dragSlots.isEmpty() && active.view.getHeld() != null && !active.view.contains(x, y)) {
+                var hovered = active.screen.findSlot(x, y);
+
+                active.addDragSlot(hovered, resolveSlot(active.screen, hovered));
+            } else
+                active.view.drag((float) x, (float) y);
+        }
 
         event.setCanceled(true);
     }
@@ -364,10 +367,12 @@ public class AstralStorageOverlay {
 
         if (active != null) {
             if (active.view.getHeld() != null && !active.dragSlots.isEmpty())
-                active.send(button == 1 ? Action.PLACE_ONE : Action.PLACE, null, 0, 0, active.dragSlots.keySet().stream().mapToInt(Integer::intValue).toArray());
+                active.send(button == 1 ? Action.PLACE_ONE : Action.PLACE, null, 0, 0, active.dragSlots.values().stream().mapToInt(slot -> slot.index).toArray());
 
             active.dragSlots.clear();
-            active.view.stopDrag();
+
+            if (active.view.stopDrag())
+                active.sendWindowAction(Action.RESIZE);
         }
 
         button = -1;
@@ -416,7 +421,17 @@ public class AstralStorageOverlay {
         return true;
     }
 
-    private void send(Action action, UUID id, int x, int y, int... slots) {
+    private void sendWindowAction(Action action) {
+        var scale = view.getWindowScale();
+        var packet = new C2SManageAstralSatchel(screen.getMenu().containerId, slot.index, action, new int[0], null, null, scale.width(), scale.height());
+
+        if (screen instanceof CreativeModeInventoryScreen)
+            packet.apply(MC.player);
+
+        NetworkHandler.sendToServer(packet);
+    }
+
+    private void send(Action action, UUID id, float x, float y, int... slots) {
         var held = view.getHeld();
         var packet = new C2SManageAstralSatchel(screen.getMenu().containerId, slot.index, action, slots, id,
                 held == null ? null : held.entry().id(), view.horizontal(x), view.vertical(y));
@@ -439,6 +454,15 @@ public class AstralStorageOverlay {
 
         if (!MC.options.keyInventory.isActiveAndMatches(key) && active.shortcut(key, active.view.getHovered()))
             event.setCanceled(true);
+    }
+
+    @SubscribeEvent
+    public static void onSlotClick(ContainerSlotClickEvent event) {
+        if (active == null || event.getEntity() != MC.player)
+            return;
+
+        if (event.getSlotStack() == active.slot.getItem() || event.getType() == ClickType.SWAP && event.getButton() == active.slot.getContainerSlot())
+            close();
     }
 
     @SubscribeEvent
