@@ -49,7 +49,7 @@ public class RelicIntroContainerWidget extends AbstractDescriptionWidget impleme
         poseStack.scale(0.5F, 0.5F, 0.5F);
         poseStack.translate(0, -shiftY, 0);
 
-        TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (this.getX() + X_PADDING) * 2, this.getY() * 2, TEXT_WIDTH, this.minecraft.font, lines);
+        TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (this.getX() + X_PADDING) * 2, this.getY() * 2, this.minecraft.font, lines);
 
         poseStack.popPose();
 

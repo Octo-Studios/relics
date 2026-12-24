@@ -1,40 +1,36 @@
 package it.hurts.sskirillss.relics.client.screen.description.misc;
 
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.StringSplitter;
+import com.ibm.icu.lang.UCharacter;
+import com.ibm.icu.text.ArabicShaping;
+import com.ibm.icu.text.ArabicShapingException;
+import com.ibm.icu.text.Bidi;
+import com.ibm.icu.text.BreakIterator;
+import lombok.AllArgsConstructor;
+import lombok.Getter;
+import lombok.Setter;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.locale.Language;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FormattedText;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.SubStringSource;
 import net.minecraft.util.FormattedCharSequence;
+import org.apache.commons.lang3.mutable.MutableInt;
 
 import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
+import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 public class TextJustificator {
-    private static final Pattern SPACE_RE = Pattern.compile("\\s+");
     private static final Pattern PLACEHOLDER_RE = Pattern.compile("([()%]*)%(\\d+)\\$s([()%]*)");
-
-    private static final class Token {
-        final String raw;
-        final Style style;
-        final boolean isSpace;
-
-        Token(String raw, Style style, boolean isSpace) {
-            this.raw = raw;
-            this.style = style;
-            this.isSpace = isSpace;
-        }
-
-        FormattedText asFT() {
-            return FormattedText.of(raw, style);
-        }
-    }
+    private static final Pattern NEWLINE = Pattern.compile("\\R");
+    private static final ArabicShaping ARABIC_SHAPING = new ArabicShaping(ArabicShaping.LETTERS_SHAPE);
+    private static final String OBJECT_REPLACEMENT = "\uFFFC";
+    private static final int BOX_PADDING = 5;
 
     public record StatBox(int index, String prefix, String suffix) {
         public String format(String value) {
@@ -42,465 +38,337 @@ public class TextJustificator {
         }
     }
 
-    public static final class Word {
-        public final MutableComponent component;
-        public final boolean isDynamic;
-        private final StatBox statBox;
-
-        public Word(MutableComponent component, boolean isDynamic) {
-            this(component, isDynamic, null);
-        }
-
-        private Word(MutableComponent component, boolean isDynamic, StatBox statBox) {
-            this.component = component;
-            this.isDynamic = isDynamic;
-            this.statBox = statBox;
-        }
-
-        public boolean isSpace() {
-            return component.getString().trim().isEmpty();
-        }
-    }
-
-    public static final class LayoutLine {
-        private final List<Word> words;
-        private final boolean justify;
-
-        public LayoutLine(List<Word> words, boolean justify) {
-            this.words = words;
-            this.justify = justify;
-        }
-
-        public List<Word> words() {
-            return words;
-        }
-
-        public boolean justify() {
-            return justify;
-        }
-    }
-
-    public static final class LineEntry {
+    @Getter
+    @AllArgsConstructor
+    public static class LineEntry {
+        @Setter
         private MutableComponent rawLine;
         private final boolean justify;
-
-        public LineEntry(MutableComponent rawLine, boolean justify) {
-            this.rawLine = rawLine;
-            this.justify = justify;
-        }
-
-        public MutableComponent getRawLine() {
-            return rawLine;
-        }
-
-        public void setRawLine(MutableComponent rawLine) {
-            this.rawLine = rawLine;
-        }
-
-        public boolean isJustify() {
-            return justify;
-        }
     }
 
-    public static List<FormattedCharSequence> justifyStyledText(Component text, int maxWidth) {
-        var font = Minecraft.getInstance().font;
-        var splitter = font.getSplitter();
+    private record Stat(StatBox box, FormattedCharSequence text, int width, int color) {
+    }
 
-        var tokens = new ArrayList<Token>();
+    public record Word(FormattedCharSequence text, float x, float width, StatBox statBox, int color) {
+    }
 
-        text.visit((style, str) -> {
-            var m = SPACE_RE.matcher(str);
+    public record LayoutLine(List<Word> words) {
+    }
 
-            var last = 0;
+    public static List<LayoutLine> justifyStyledText(Font font, Component text, int maxWidth) {
+        var result = new ArrayList<LayoutLine>();
 
-            while (m.find()) {
-                if (m.start() > last)
-                    tokens.add(new Token(str.substring(last, m.start()), style, false));
-
-                tokens.add(new Token(m.group(), style, true));
-
-                last = m.end();
-            }
-
-            if (last < str.length())
-                tokens.add(new Token(str.substring(last), style, false));
-
-            return Optional.empty();
-        }, Style.EMPTY);
-
-        var result = new ArrayList<FormattedCharSequence>();
-        var line = new ArrayList<Token>();
-
-        var lineWidth = 0f;
-
-        var i = 0;
-
-        while (i < tokens.size()) {
-            var tok = tokens.get(i);
-            var tokW = splitter.stringWidth(tok.asFT());
-
-            if (!tok.isSpace && tokW > maxWidth) {
-                var cut = fitPrefixByWidth(splitter, tok.raw, tok.style, maxWidth - (line.isEmpty() ? 0f : lineWidth));
-
-                if (cut == 0)
-                    cut = firstCodePointEnd(tok.raw, 0);
-
-                var left = tok.raw.substring(0, cut);
-                var right = tok.raw.substring(cut);
-                var leftTok = new Token(left, tok.style, false);
-                var leftW = splitter.stringWidth(leftTok.asFT());
-
-                if (lineWidth + leftW > maxWidth && !line.isEmpty()) {
-                    emitLine(result, line, maxWidth, splitter, font, true);
-
-                    line.clear();
-                    lineWidth = 0f;
-
-                    continue;
-                }
-
-                line.add(leftTok);
-                lineWidth += leftW;
-
-                tokens.set(i, new Token(right, tok.style, false));
-
-                continue;
-            }
-
-            if (lineWidth + tokW > maxWidth && !line.isEmpty()) {
-                emitLine(result, line, maxWidth, splitter, font, true);
-
-                line.clear();
-
-                lineWidth = 0f;
-
-                continue;
-            }
-
-            line.add(tok);
-            lineWidth += tokW;
-
-            i++;
-        }
-
-        if (!line.isEmpty())
-            emitLine(result, line, maxWidth, splitter, font, false);
+        new Paragraph(font, text, List.of()).wrap(result, maxWidth, true);
 
         return result;
     }
 
-    private static void emitLine(List<FormattedCharSequence> out, List<Token> line, int maxWidth, StringSplitter splitter, Font font, boolean justify) {
-        if (!justify) {
-            out.add(Language.getInstance().getVisualOrder(FormattedText.composite(line.stream().map(Token::asFT).toList())));
+    public static List<LayoutLine> layoutJustifiedLines(Font font, List<LineEntry> entries, List<MutableComponent> dynamicComponents, int maxWidth) {
+        var result = new ArrayList<LayoutLine>();
 
-            return;
+        for (var entry : entries)
+            new Paragraph(font, entry.getRawLine(), dynamicComponents).wrap(result, maxWidth, entry.isJustify());
+
+        return result;
+    }
+
+    private static class Paragraph {
+        private final SubStringSource source;
+        private final String text;
+        private final int[] offsets;
+        private final float[] widths;
+        private final Map<Integer, Stat> stats = new HashMap<>();
+        private final BitSet breaks = new BitSet();
+        private final boolean rtl;
+
+        private Paragraph(Font font, Component component, List<MutableComponent> values) {
+            source = SubStringSource.create(component, UCharacter::getMirror, Paragraph::shape);
+            rtl = font.isBidirectional();
+
+            var raw = source.getPlainText();
+            var matcher = PLACEHOLDER_RE.matcher(raw);
+            var plain = new StringBuilder();
+
+            offsets = new int[raw.length() + 1];
+
+            while (!values.isEmpty() && matcher.find()) {
+                var index = Integer.parseInt(matcher.group(2)) - 1;
+                var value = values.get(index);
+                var box = new StatBox(index, matcher.group(1), matcher.group(3));
+                var style = value.getStyle();
+                var label = Component.literal(box.prefix()).withStyle(style).append(value).append(box.suffix()).getVisualOrderText();
+                var color = style.getColor() == null ? DescriptionUtils.TEXT_COLOR : style.getColor().getValue();
+
+                matcher.appendReplacement(plain, OBJECT_REPLACEMENT);
+                stats.put(plain.length() - 1, new Stat(box, label, font.width(label) + BOX_PADDING, color));
+                offsets[plain.length()] = matcher.end() - matcher.start() - 1;
+            }
+
+            text = matcher.appendTail(plain).toString();
+            widths = new float[raw.length() + 1];
+
+            measure(font);
+
+            var iterator = BreakIterator.getLineInstance(Locale.ROOT);
+
+            iterator.setText(text);
+
+            for (var i = iterator.first(); i != BreakIterator.DONE; i = iterator.next())
+                breaks.set(i);
         }
 
-        var spaceTokens = 0;
-        var width = 0f;
+        private void measure(Font font) {
+            var cursor = new MutableInt();
+            var splitter = font.getSplitter();
 
-        for (var t : line) {
-            width += splitter.stringWidth(t.asFT());
+            for (var part : source.substring(0, source.getPlainText().length(), false)) {
+                part.accept((index, style, codePoint) -> {
+                    var position = cursor.getAndAdd(Character.charCount(codePoint));
 
-            if (t.isSpace)
-                spaceTokens++;
+                    widths[position] = splitter.stringWidth(FormattedCharSequence.codepoint(codePoint, style));
+
+                    return true;
+                });
+            }
+
+            var width = 0F;
+
+            for (var i = 0; i < text.length(); i++) {
+                offsets[i + 1] += offsets[i] + 1;
+
+                var stat = stats.get(i);
+                var advance = stat == null ? widths[offsets[i]] : stat.width();
+
+                widths[i] = width;
+                width += advance;
+            }
+
+            widths[text.length()] = width;
         }
 
-        if (spaceTokens == 0) {
-            out.add(Language.getInstance().getVisualOrder(FormattedText.composite(line.stream().map(Token::asFT).toList())));
-
-            return;
-        }
-
-        var missing = maxWidth - width;
-
-        if (missing <= 0f) {
-            out.add(Language.getInstance().getVisualOrder(FormattedText.composite(line.stream().map(Token::asFT).toList())));
-
-            return;
-        }
-
-        var spaceW = font.width(" ");
-        var extraSpacesTotal = (int) Math.floor(missing / spaceW);
-
-        if (extraSpacesTotal <= 0) {
-            out.add(Language.getInstance().getVisualOrder(FormattedText.composite(line.stream().map(Token::asFT).toList())));
-
-            return;
-        }
-
-        var base = extraSpacesTotal / spaceTokens;
-        var rem = extraSpacesTotal % spaceTokens;
-
-        var parts = new ArrayList<FormattedText>(line.size() * 2);
-
-        var seenSpaces = 0;
-
-        for (var t : line) {
-            if (!t.isSpace) {
-                parts.add(t.asFT());
-            } else {
-                var add = base + (seenSpaces < rem ? 1 : 0);
-
-                seenSpaces++;
-
-                var s = t.raw + " ".repeat(add);
-
-                parts.add(FormattedText.of(s, t.style));
+        private static String shape(String text) {
+            try {
+                return ARABIC_SHAPING.shape(text);
+            } catch (ArabicShapingException e) {
+                return text;
             }
         }
 
-        out.add(Language.getInstance().getVisualOrder(FormattedText.composite(parts)));
-    }
+        private void wrap(List<LayoutLine> lines, int maxWidth, boolean justify) {
+            var matcher = NEWLINE.matcher(text);
+            var start = 0;
 
-    public static List<LayoutLine> layoutJustifiedLines(Font font, List<LineEntry> rawLineEntries, List<MutableComponent> dynamicComponents, int maximumLineWidth) {
-        var splitter = font.getSplitter();
-        var spaceWidth = (int) Math.ceil(splitter.stringWidth(FormattedText.of(" ", Style.EMPTY)));
-        var result = new ArrayList<LayoutLine>();
+            while (matcher.find()) {
+                wrap(lines, start, matcher.start(), maxWidth, justify);
+                start = matcher.end();
+            }
 
-        for (var entry : rawLineEntries) {
-            var rawText = entry.getRawLine().getString();
+            wrap(lines, start, text.length(), maxWidth, justify);
+        }
 
-            if (rawText.isEmpty()) {
-                result.add(new LayoutLine(List.of(), false));
+        private void wrap(List<LayoutLine> lines, int start, int end, int maxWidth, boolean justify) {
+            while (end > start && Character.isWhitespace(text.charAt(end - 1)))
+                end--;
 
-                continue;
+            if (justify)
+                start = skipSpaces(start, end);
+
+            if (start == end) {
+                lines.add(new LayoutLine(List.of()));
+
+                return;
+            }
+
+            var bidi = new Bidi(text.substring(start, end), rtl ? Bidi.LEVEL_DEFAULT_RTL : Bidi.LEVEL_DEFAULT_LTR);
+            var base = start;
+
+            while (start < end) {
+                var fit = start;
+                var stop = start;
+
+                while (fit < end) {
+                    var next = text.offsetByCodePoints(fit, 1);
+
+                    if (widths[next] - widths[start] > maxWidth && !Character.isWhitespace(text.charAt(fit)))
+                        break;
+
+                    fit = next;
+
+                    if (breaks.get(fit))
+                        stop = fit;
+                }
+
+                if (fit == end)
+                    stop = end;
+                else if (stop == start) {
+                    var clusters = BreakIterator.getCharacterInstance(Locale.ROOT);
+
+                    clusters.setText(text);
+                    stop = clusters.isBoundary(fit) ? fit : clusters.preceding(fit);
+
+                    if (stop <= start)
+                        stop = clusters.following(start);
+                }
+
+                var visible = stop;
+
+                while (visible > start && Character.isWhitespace(text.charAt(visible - 1)))
+                    visible--;
+
+                if (visible > start) {
+                    var line = bidi.setLine(start - base, visible - base);
+                    var remaining = Math.max(0F, maxWidth - (widths[visible] - widths[start]));
+
+                    lines.add(layout(line, start, visible, remaining, justify && stop < end, bidi.baseIsLeftToRight()));
+                }
+
+                start = skipSpaces(stop, end);
+            }
+        }
+
+        private int skipSpaces(int start, int end) {
+            while (start < end && Character.isWhitespace(text.charAt(start)))
+                start++;
+
+            return start;
+        }
+
+        private BitSet gaps(Bidi line, int start, int end) {
+            var gaps = new BitSet();
+
+            for (var i = breaks.nextSetBit(start + 1); i >= 0 && i < end; i = breaks.nextSetBit(i + 1)) {
+                var previous = i - start - 1;
+                var position = line.getVisualIndex(previous);
+
+                if (Character.isWhitespace(text.charAt(i - 1)) || (line.getLevelAt(previous) & 1) == 0)
+                    position++;
+
+                if (position > 0 && position < end - start)
+                    gaps.set(position);
+            }
+
+            if (gaps.isEmpty()) {
+                var clusters = BreakIterator.getCharacterInstance(Locale.ROOT);
+
+                clusters.setText(text.substring(start, end));
+
+                for (var i = clusters.next(); i != BreakIterator.DONE && i < end - start; i = clusters.next())
+                    gaps.set(line.isRightToLeft() ? end - start - i : i);
+            }
+
+            return gaps;
+        }
+
+        private LayoutLine layout(Bidi line, int start, int end, float extra, boolean justify, boolean leftToRight) {
+            var cuts = new BitSet();
+            var spacing = new float[end - start + 1];
+            var x = leftToRight ? 0F : extra;
+
+            if (justify && extra > 0F) {
+                var gaps = gaps(line, start, end);
+                var count = gaps.cardinality();
+                var used = 0;
+                var applied = 0F;
+
+                for (var i = gaps.nextSetBit(0); i >= 0; i = gaps.nextSetBit(i + 1)) {
+                    used++;
+
+                    var total = used == count ? extra : Math.round(extra * used / count);
+
+                    if (total == applied)
+                        continue;
+
+                    cuts.set(i);
+                    spacing[i] = total - applied;
+                    applied = total;
+                }
+
+                if (count > 0)
+                    x = 0F;
+            }
+
+            for (var index : stats.keySet()) {
+                if (index < start || index >= end)
+                    continue;
+
+                var visual = line.getVisualIndex(index - start);
+
+                cuts.set(visual);
+                cuts.set(visual + 1);
             }
 
             var words = new ArrayList<Word>();
-            var matcher = PLACEHOLDER_RE.matcher(rawText);
-            var baseStyle = entry.getRawLine().getStyle();
+            var visual = 0;
 
-            var lastEnd = 0;
+            for (var i = 0; i < line.countRuns(); i++) {
+                var run = line.getVisualRun(i);
+                var stop = visual + run.getLength();
+                var logical = start + (run.isOddRun() ? run.getLimit() : run.getStart());
 
-            while (matcher.find()) {
-                if (matcher.start() > lastEnd) {
-                    var before = rawText.substring(lastEnd, matcher.start());
+                cuts.set(stop);
 
-                    tokenizeLiteral(before, baseStyle, words);
+                while (visual < stop) {
+                    var next = cuts.nextSetBit(visual + 1);
+                    var length = next - visual;
+                    var from = run.isOddRun() ? logical - length : logical;
+                    var to = from + length;
+                    var stat = stats.get(from);
+                    var advance = widths[to] - widths[from];
+
+                    x += spacing[visual];
+
+                    if (stat == null) {
+                        var sequence = FormattedCharSequence.composite(source.substring(offsets[from], offsets[to] - offsets[from], run.isOddRun()));
+
+                        words.add(new Word(sequence, x, advance, null, DescriptionUtils.TEXT_COLOR));
+                    } else
+                        words.add(new Word(stat.text(), x, advance, stat.box(), stat.color()));
+
+                    x += advance;
+                    logical = run.isOddRun() ? from : to;
+                    visual = next;
                 }
-
-                var index = Integer.parseInt(matcher.group(2)) - 1;
-                var dyn = dynamicComponents.get(index).copy();
-                var style = dyn.getStyle();
-                var pre = matcher.group(1);
-                var suf = matcher.group(3);
-
-                if (!pre.isEmpty())
-                    dyn = Component.literal(pre).withStyle(style).append(dyn);
-
-                if (!suf.isEmpty())
-                    dyn = dyn.append(Component.literal(suf).withStyle(style));
-
-                words.add(new Word(dyn, true, new StatBox(index, pre, suf)));
-
-                lastEnd = matcher.end();
             }
 
-            if (lastEnd < rawText.length()) {
-                var after = rawText.substring(lastEnd);
-
-                tokenizeLiteral(after, baseStyle, words);
-            }
-
-            var lines = new ArrayList<List<Word>>();
-            var current = new ArrayList<Word>();
-
-            var used = 0;
-
-            var i = 0;
-
-            while (i < words.size()) {
-                var w = words.get(i);
-                var wStr = w.component.getString();
-                var wWidth = (int) Math.ceil(splitter.stringWidth(FormattedText.of(wStr, w.component.getStyle()))) + (w.isDynamic ? 4 : 0);
-
-                if (!w.isSpace() && wWidth > maximumLineWidth) {
-                    var cut = fitPrefixByWidth(splitter, wStr, w.component.getStyle(), maximumLineWidth - (current.isEmpty() ? 0 : used));
-
-                    if (cut == 0)
-                        cut = firstCodePointEnd(wStr, 0);
-
-                    var left = Component.literal(wStr.substring(0, cut)).withStyle(w.component.getStyle());
-                    var right = Component.literal(wStr.substring(cut)).withStyle(w.component.getStyle());
-
-                    var leftWord = new Word(left.copy(), false);
-                    var leftWidth = (int) Math.ceil(splitter.stringWidth(FormattedText.of(leftWord.component.getString(), leftWord.component.getStyle())));
-
-                    if (!current.isEmpty() && used + leftWidth > maximumLineWidth) {
-                        dropTrailingSpaces(current);
-
-                        lines.add(current);
-
-                        current = new ArrayList<>();
-                        used = 0;
-
-                        continue;
-                    }
-
-                    current.add(leftWord);
-                    used += leftWidth;
-                    words.set(i, new Word(right.copy(), false));
-
-                    continue;
-                }
-
-                if (!current.isEmpty() && used + wWidth > maximumLineWidth) {
-                    dropTrailingSpaces(current);
-
-                    lines.add(current);
-
-                    current = new ArrayList<>();
-                    used = 0;
-
-                    continue;
-                }
-
-                current.add(w);
-
-                used += wWidth;
-                i++;
-            }
-
-            if (!current.isEmpty()) {
-                dropTrailingSpaces(current);
-
-                lines.add(current);
-            }
-
-            for (var li = 0; li < lines.size(); li++) {
-                var justify = entry.isJustify() && li < lines.size() - 1;
-
-                result.add(new LayoutLine(lines.get(li), justify));
-            }
+            return new LayoutLine(words);
         }
-
-        return result;
     }
 
-    public static void renderJustifiedDescriptionWithStatBoxes(GuiGraphics graphics, int startX, int startY, int maximumLineWidth, Font font, List<LayoutLine> layoutLines) {
-        renderJustifiedDescriptionWithStatBoxes(graphics, startX, startY, maximumLineWidth, font, layoutLines, -1, -1);
+    public static void renderJustifiedDescriptionWithStatBoxes(GuiGraphics graphics, int startX, int startY, Font font, List<LayoutLine> layoutLines) {
+        renderJustifiedDescriptionWithStatBoxes(graphics, startX, startY, font, layoutLines, -1, -1);
     }
 
-    public static StatBox renderJustifiedDescriptionWithStatBoxes(GuiGraphics graphics, int startX, int startY, int maximumLineWidth, Font font, List<LayoutLine> layoutLines, double mouseX, double mouseY) {
+    public static StatBox renderJustifiedDescriptionWithStatBoxes(GuiGraphics graphics, int startX, int startY, Font font, List<LayoutLine> layoutLines, double mouseX, double mouseY) {
         StatBox hovered = null;
 
-        var splitter = font.getSplitter();
-        var spaceWidth = (int) Math.ceil(splitter.stringWidth(FormattedText.of(" ", Style.EMPTY)));
-
         var y = startY;
-        var lineHeight = font.lineHeight;
 
         for (var line : layoutLines) {
-            var words = line.words();
+            for (var word : line.words()) {
+                var x = startX + word.x();
+                var top = y;
 
-            if (words.isEmpty()) {
-                y += lineHeight + 1;
+                if (word.statBox() != null) {
+                    var left = Math.round(x);
+                    var width = (int) word.width();
 
-                continue;
-            }
+                    graphics.renderOutline(left, y - 1, width, font.lineHeight + 2, 0xFF000000 | word.color());
 
-            var justify = line.justify();
-            var totalW = 0;
-            var spaceSlots = 0;
+                    if (mouseX >= left && mouseX < left + width && mouseY >= y - 1 && mouseY < y + font.lineHeight + 1)
+                        hovered = word.statBox();
 
-            for (var w : words) {
-                if (w.isSpace()) {
-                    totalW += (int) Math.ceil(splitter.stringWidth(w.component));
-
-                    spaceSlots++;
-                } else {
-                    var width = (int) Math.ceil(splitter.stringWidth(w.component)) + (w.isDynamic ? 4 : 0);
-
-                    totalW += width;
-                }
-            }
-
-            var x = startX;
-            var extraSpaces = justify && spaceSlots > 0 ? Math.max(0, maximumLineWidth - totalW) / spaceWidth : 0;
-            var seen = 0;
-
-            for (var w : words) {
-                var textWidth = (int) Math.ceil(splitter.stringWidth(w.component));
-
-                if (w.isSpace()) {
-                    x += textWidth + (extraSpaces / spaceSlots + (seen++ < extraSpaces % spaceSlots ? 1 : 0)) * spaceWidth;
-
-                    continue;
+                    x = left + 3;
+                    top++;
                 }
 
-                var style = w.component.getStyle();
-                var color = style.getColor() != null ? style.getColor().getValue() : DescriptionUtils.TEXT_COLOR;
-
-                if (w.isDynamic) {
-                    graphics.fill(x - 1, y - 1, x + textWidth + 4, y, 0xFF000000 | color);
-                    graphics.fill(x - 1, y + lineHeight, x + textWidth + 4, y + lineHeight + 1, 0xFF000000 | color);
-                    graphics.fill(x - 1, y - 1, x, y + lineHeight + 1, 0xFF000000 | color);
-                    graphics.fill(x + textWidth + 3, y - 1, x + textWidth + 4, y + lineHeight + 1, 0xFF000000 | color);
-
-                    if (mouseX >= x - 1 && mouseX < x + textWidth + 4 && mouseY >= y - 1 && mouseY < y + lineHeight + 1)
-                        hovered = w.statBox;
-
-                    graphics.drawString(font, Language.getInstance().getVisualOrder(w.component), x + 2, y + 1, color, false);
-
-                    x += textWidth + 5;
-                } else {
-                    graphics.drawString(font, Language.getInstance().getVisualOrder(w.component), x, y, color, false);
-
-                    x += textWidth;
-                }
+                font.drawInBatch(word.text(), x, top, word.color(), false, graphics.pose().last().pose(), graphics.bufferSource(), Font.DisplayMode.NORMAL, 0, LightTexture.FULL_BRIGHT);
             }
 
-            y += lineHeight + 1;
+            y += font.lineHeight + 1;
         }
+
+        graphics.flush();
 
         return hovered;
-    }
-
-    private static void tokenizeLiteral(String s, Style style, List<Word> out) {
-        var m = SPACE_RE.matcher(s);
-
-        var last = 0;
-
-        while (m.find()) {
-            if (m.start() > last)
-                out.add(new Word(Component.literal(s.substring(last, m.start())).withStyle(style), false));
-
-            out.add(new Word(Component.literal(m.group()).withStyle(style), false));
-
-            last = m.end();
-        }
-
-        if (last < s.length())
-            out.add(new Word(Component.literal(s.substring(last)).withStyle(style), false));
-    }
-
-    private static void dropTrailingSpaces(List<Word> line) {
-        while (!line.isEmpty() && line.getLast().isSpace()) line.removeLast();
-    }
-
-    private static int fitPrefixByWidth(StringSplitter splitter, String s, Style style, float width) {
-        if (width <= 0f || s.isEmpty())
-            return 0;
-
-        var i = 0;
-        var lastGood = 0;
-
-        while (i < s.length()) {
-            var next = firstCodePointEnd(s, i);
-            var w = splitter.stringWidth(FormattedText.of(s.substring(0, next), style));
-
-            if (w > width)
-                break;
-
-            lastGood = next;
-            i = next;
-        }
-
-        return lastGood;
-    }
-
-    private static int firstCodePointEnd(String s, int start) {
-        return s.offsetByCodePoints(start, 1);
     }
 }

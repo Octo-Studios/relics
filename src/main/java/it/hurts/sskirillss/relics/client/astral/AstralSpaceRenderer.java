@@ -10,18 +10,21 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.math.Axis;
+import it.hurts.sskirillss.relics.client.renderer.GlowRenderer;
 import it.hurts.sskirillss.relics.client.renderer.sky.AstralSprites;
 import it.hurts.sskirillss.relics.client.renderer.sky.ConstellationRenderer;
 import it.hurts.sskirillss.relics.client.renderer.sky.ConstellationRenderer.ConstellationLine;
 import it.hurts.sskirillss.relics.client.renderer.sky.StarFieldRenderer;
 import it.hurts.sskirillss.relics.client.screen.description.relic.widgets.BigRelicCardWidget;
 import it.hurts.sskirillss.relics.items.AstralSatchelItem;
+import it.hurts.sskirillss.relics.utils.RenderUtils;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.FogRenderer;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
@@ -45,7 +48,6 @@ public class AstralSpaceRenderer {
     private static final Minecraft MC = Minecraft.getInstance();
 
     private static final float ITEM_SIZE = 1.1F;
-    private static final float GLOW_TEXTURE_SIZE = 32F;
     private static final int GLOW_COLOR = 0x7596FF;
     private static final int GLOW_ALPHA = 153;
 
@@ -54,8 +56,10 @@ public class AstralSpaceRenderer {
     private static float lastFrameTime;
 
     private static class ItemVisual {
+        final float phase;
         boolean visible;
         BakedModel model;
+        TextureAtlasSprite sprite;
         Vec3 position;
         float hover;
         float matchGlow;
@@ -67,6 +71,10 @@ public class AstralSpaceRenderer {
         float mergeGlow;
         float yaw;
         float roll;
+
+        ItemVisual(UUID id) {
+            phase = GlowRenderer.phaseOffset(id.hashCode());
+        }
     }
 
     public static void render(Matrix4f baseView, Matrix4f projectionMatrix, float partialTick, boolean buffered) {
@@ -183,7 +191,6 @@ public class AstralSpaceRenderer {
         var halfWidth = (float) (window.getWidth() / window.getGuiScale()) * 0.5F;
         var halfHeight = (float) (window.getHeight() / window.getGuiScale()) * 0.5F;
         var flawless = AstralSpace.isVisuallyFlawless();
-        var glowOffset = new Vector3f(right).add(up).div(GLOW_TEXTURE_SIZE);
         var matrix = pose.last().pose();
         var ids = new HashSet<UUID>();
 
@@ -194,7 +201,7 @@ public class AstralSpaceRenderer {
         for (var i = 0; i < entries.size(); i++) {
             var entry = entries.get(i);
             var id = entry.id();
-            var visual = VISUALS.computeIfAbsent(id, key -> new ItemVisual());
+            var visual = VISUALS.computeIfAbsent(id, ItemVisual::new);
             var matches = target != null && i != aimed && ItemStack.isSameItemSameComponents(entry.stack(), target.stack());
 
             ids.add(id);
@@ -223,15 +230,15 @@ public class AstralSpaceRenderer {
             if (!visual.visible)
                 continue;
 
-            var phase = (id.hashCode() & 0xFF) * 0.1F;
             var motion = AstralMotion.getSlideEnergy(id);
 
             visual.model = MC.getItemRenderer().getModel(entry.stack(), MC.level, null, 0);
-            visual.glowColor = flawless ? 0xFFB840 : getGlowColor(entry.stack(), visual.model);
+            visual.sprite = RenderUtils.getItemSprite(visual.model);
+            visual.glowColor = FastColor.ARGB32.color(GLOW_ALPHA, flawless ? 0xFFB840 : getGlowColor(entry.stack(), visual.sprite));
             visual.size = size;
             visual.fog = fog;
-            visual.yaw = Mth.sin(time * 0.75F + phase) * 18F * (1F - hover) + motion * 25F;
-            visual.roll = Mth.sin(time * 1.1F + phase) * 3.5F * (1F - hover) - motion * 14F;
+            visual.yaw = Mth.sin(time * 0.75F + visual.phase) * 18F * (1F - hover) + motion * 25F;
+            visual.roll = Mth.sin(time * 1.1F + visual.phase) * 3.5F * (1F - hover) - motion * 14F;
 
             var x = (1F + point.x / point.w) * halfWidth;
             var y = (1F - point.y / point.w) * halfHeight;
@@ -259,15 +266,14 @@ public class AstralSpaceRenderer {
 
             first.mergeTarget = second.mergeTarget = 0.5F + 0.5F * (float) closeness;
 
-            ConstellationLine.addLink(links, matrix.transformPosition(first.position.toVector3f()), matrix.transformPosition(second.position.toVector3f()),
-                    (pair.first().hashCode() & 0xFF) * 0.1F);
+            ConstellationLine.addLink(links, matrix.transformPosition(first.position.toVector3f()), matrix.transformPosition(second.position.toVector3f()), first.phase);
         }
 
         RenderSystem.enableBlend();
         RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
         RenderSystem.depthMask(false);
 
-        var glow = AstralSprites.begin(AstralSprites.STAR_GLOW);
+        var glow = GlowRenderer.beginSpots(time);
 
         for (var visual : VISUALS.values()) {
             visual.mergeGlow = Mth.approach(visual.mergeGlow, visual.mergeTarget, delta * 5F);
@@ -277,17 +283,16 @@ public class AstralSpaceRenderer {
 
             var position = visual.position;
             var glowSize = visual.glowSize;
+            var frame = visual.sprite.contents();
 
-            AstralSprites.quad(glow, matrix, position.x - glowOffset.x * glowSize, position.y - glowOffset.y * glowSize,
-                    position.z - glowOffset.z * glowSize, right, up, glowSize, 0F, visual.glowColor, GLOW_ALPHA);
+            GlowRenderer.spot(glow, matrix, position.x, position.y, position.z, right, up, glowSize, 0F, visual.phase, visual.glowColor, frame.width(), frame.height());
 
             var highlight = Mth.lerp(visual.mergeGlow, 0.6F * visual.matchGlow, 1F);
 
             if (highlight > 0F) {
                 var boost = glowSize * Mth.sqrt(highlight);
 
-                AstralSprites.quad(glow, matrix, position.x - glowOffset.x * boost, position.y - glowOffset.y * boost,
-                        position.z - glowOffset.z * boost, right, up, boost, 0F, visual.glowColor, GLOW_ALPHA);
+                GlowRenderer.spot(glow, matrix, position.x, position.y, position.z, right, up, boost, 0F, visual.phase, visual.glowColor, frame.width(), frame.height());
             }
         }
 
@@ -327,8 +332,8 @@ public class AstralSpaceRenderer {
         }
     }
 
-    static int getGlowColor(ItemStack stack, BakedModel model) {
-        var color = FastColor.ARGB32.multiply(BigRelicCardWidget.getItemColor(model), MC.getItemColors().getColor(stack, 0));
+    static int getGlowColor(ItemStack stack, TextureAtlasSprite sprite) {
+        var color = FastColor.ARGB32.multiply(BigRelicCardWidget.getItemColor(sprite), MC.getItemColors().getColor(stack, 0));
         var red = FastColor.ARGB32.red(color);
         var green = FastColor.ARGB32.green(color);
         var blue = FastColor.ARGB32.blue(color);

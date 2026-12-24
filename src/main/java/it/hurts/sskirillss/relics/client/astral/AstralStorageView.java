@@ -3,8 +3,10 @@ package it.hurts.sskirillss.relics.client.astral;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import it.hurts.sskirillss.relics.api.events.utility.TooltipDisplayEvent;
+import it.hurts.sskirillss.relics.client.renderer.GlowRenderer;
 import it.hurts.sskirillss.relics.client.renderer.sky.AstralSprites;
 import it.hurts.sskirillss.relics.client.renderer.sky.ConstellationRenderer;
 import it.hurts.sskirillss.relics.client.renderer.sky.ConstellationRenderer.ConstellationLine;
@@ -99,11 +101,13 @@ class AstralStorageView {
 
     final class Icon {
         private final Entry entry;
+        private final float phase;
         private final float u;
         private final float v;
 
         Icon(Entry entry) {
             this.entry = entry;
+            phase = GlowRenderer.phaseOffset(entry.id().hashCode());
 
             var position = AstralSatchelItem.clamp(entry.position(), radius);
             var x = position.x / (radius - 1D);
@@ -615,9 +619,9 @@ class AstralStorageView {
         RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
         RenderSystem.depthMask(false);
 
-        var glow = AstralSprites.begin(AstralSprites.STAR_GLOW);
+        var glow = GlowRenderer.beginSpots(AstralSpace.getTime());
 
-        AstralSprites.quad(glow, pose.last().pose(), x, y, 1F, RIGHT, UP, 18F, 0F, glowColor(held.entry.stack(), palette), 225);
+        drawIconGlow(glow, pose.last().pose(), held, x, y, 18F, 225, palette);
         AstralSprites.end(glow);
 
         RenderSystem.depthMask(true);
@@ -748,8 +752,13 @@ class AstralStorageView {
         RenderSystem.enableDepthTest();
     }
 
-    private static int glowColor(ItemStack stack, AstralPalette palette) {
-        return palette == AstralPalette.GOLDEN ? 0xFFB840 : AstralSpaceRenderer.getGlowColor(stack, MC.getItemRenderer().getModel(stack, MC.level, MC.player, 0));
+    private static void drawIconGlow(BufferBuilder glow, Matrix4f matrix, Icon icon, float x, float y, float radius, int alpha, AstralPalette palette) {
+        var stack = icon.entry.stack();
+        var model = MC.getItemRenderer().getModel(stack, MC.level, MC.player, 0);
+        var sprite = RenderUtils.getItemSprite(model);
+        var color = palette == AstralPalette.GOLDEN ? 0xFFB840 : AstralSpaceRenderer.getGlowColor(stack, sprite);
+
+        GlowRenderer.spot(glow, matrix, x, y, 1F, radius, icon.phase, FastColor.ARGB32.color(alpha, color), sprite.contents().width(), sprite.contents().height());
     }
 
     private void renderHighlights(GuiGraphics graphics, AstralPalette palette, double time, ItemStack focus, float startX, float startY) {
@@ -760,26 +769,27 @@ class AstralStorageView {
         RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
         RenderSystem.depthMask(false);
 
-        var glow = AstralSprites.begin(AstralSprites.STAR_GLOW);
+        var glow = GlowRenderer.beginSpots(AstralSpace.getTime());
 
         for (var icon : icons) {
             if (icon == held)
                 continue;
 
-            var stack = icon.entry.stack();
-            var matches = ItemStack.isSameItemSameComponents(stack, focus);
+            var matches = ItemStack.isSameItemSameComponents(icon.entry.stack(), focus);
 
-            AstralSprites.quad(glow, matrix, icon.x(), icon.y(), 1F, RIGHT, UP, matches ? 18F : 14F, 0F, glowColor(stack, palette), matches ? 225 : 120);
+            drawIconGlow(glow, matrix, icon, icon.x(), icon.y(), matches ? 18F : 14F, matches ? 225 : 120, palette);
 
             if (matches)
-                ConstellationLine.addGuiLink(links, startX, startY, icon.x(), icon.y(), icon.x());
+                ConstellationLine.addGuiLink(links, startX, startY, icon.x(), icon.y(), icon.phase);
         }
 
         for (var animation : animations.values()) {
             var light = Mth.sin(Mth.PI * animation.progress(lastFrame));
+            var model = MC.getItemRenderer().getModel(animation.icon.entry.stack(), MC.level, MC.player, 0);
+            var frame = RenderUtils.getItemSprite(model).contents();
 
-            AstralSprites.quad(glow, matrix, animation.icon.x(), animation.icon.y(), 1F, RIGHT, UP,
-                    14F + 10F * light, 0F, palette.stars().links().primary().getARGB(), (int) (220F * light));
+            GlowRenderer.spot(glow, matrix, animation.icon.x(), animation.icon.y(), 1F, 14F + 10F * light, animation.icon.phase,
+                    FastColor.ARGB32.color((int) (220F * light), palette.stars().links().primary().getARGB()), frame.width(), frame.height());
         }
 
         AstralSprites.end(glow);

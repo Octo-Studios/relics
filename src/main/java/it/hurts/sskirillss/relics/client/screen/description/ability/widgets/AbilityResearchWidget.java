@@ -5,7 +5,6 @@ import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.client.screen.description.ability.AbilityDescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.base.AbstractDescriptionWidget;
-import it.hurts.sskirillss.relics.client.screen.description.research.AbilityResearchScreen;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
 import it.hurts.sskirillss.relics.utils.data.SpriteAnchor;
 import lombok.Getter;
@@ -27,7 +26,7 @@ public class AbilityResearchWidget extends AbstractDescriptionWidget {
         if (!(screen.getStack().getItem() instanceof IRelicItem))
             return;
 
-        minecraft.setScreen(new AbilityResearchScreen(minecraft.player, screen.getContainer(), screen.getSlot(), screen, screen.getSelectedAbility()));
+        screen.openResearch(screen.getSelectedAbility());
     }
 
     @Override

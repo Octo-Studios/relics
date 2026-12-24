@@ -18,7 +18,7 @@ public class RelicsAttachments {
     private static final DeferredRegister<AttachmentType<?>> ATTACHMENTS = DeferredRegister.create(NeoForgeRegistries.Keys.ATTACHMENT_TYPES, Relics.MODID);
 
     public static final DeferredHolder<AttachmentType<?>, AttachmentType<PlayerResearchComponent>> PLAYER_RESEARCH = ATTACHMENTS.register("player_research",
-            () -> AttachmentType.builder(() -> PlayerResearchComponent.EMPTY)
+            () -> AttachmentType.builder(() -> new PlayerResearchComponent(Map.of()))
                     .serialize(PlayerResearchComponent.CODEC)
                     .copyOnDeath()
                     .build());

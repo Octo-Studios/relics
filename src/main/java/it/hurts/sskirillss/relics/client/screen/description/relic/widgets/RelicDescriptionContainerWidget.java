@@ -2,15 +2,14 @@ package it.hurts.sskirillss.relics.client.screen.description.relic.widgets;
 
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
-import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
 import it.hurts.sskirillss.relics.client.screen.description.misc.TextJustificator;
-import it.hurts.sskirillss.relics.client.screen.utils.ScreenUtils;
 import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIScissors;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
+
+import java.util.List;
 
 public class RelicDescriptionContainerWidget extends DescriptionContainerWidget {
     public RelicDescriptionContainerWidget(DescriptionScreen screen) {
@@ -34,7 +33,7 @@ public class RelicDescriptionContainerWidget extends DescriptionContainerWidget 
         poseStack.scale(0.5F, 0.5F, 0.5F);
 
         var lineOffset = this.minecraft.font.lineHeight + 1;
-        var lines = TextJustificator.justifyStyledText(Component.translatable("relics.description." + BuiltInRegistries.ITEM.getKey(this.getScreen().getStack().getItem()).getPath() + ".description"), 320);
+        var lines = getLines();
 
         var scroll = getScrollbar();
 
@@ -44,13 +43,7 @@ public class RelicDescriptionContainerWidget extends DescriptionContainerWidget 
             poseStack.translate(0, -(offset * ((lines.size() - DescriptionContainerWidget.MAX_LINES) * (lineOffset))), 0);
         }
 
-        var yOff = 0;
-
-        for (FormattedCharSequence line : lines) {
-            guiGraphics.drawString(minecraft.font, line, (this.getX() + 7) * 2, (this.getY() * 2) + yOff, DescriptionUtils.TEXT_COLOR, false);
-
-            yOff += lineOffset;
-        }
+        TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (getX() + 7) * 2, getY() * 2, minecraft.font, lines);
 
         poseStack.popPose();
 
@@ -59,6 +52,12 @@ public class RelicDescriptionContainerWidget extends DescriptionContainerWidget 
 
     @Override
     public int getContentHeight() {
-        return (int) (TextJustificator.justifyStyledText(Component.translatable("relics.description." + BuiltInRegistries.ITEM.getKey(this.getScreen().getStack().getItem()).getPath() + ".description"), 320).size() * (this.minecraft.font.lineHeight + 1) / 2F);
+        return (int) (getLines().size() * (this.minecraft.font.lineHeight + 1) / 2F);
+    }
+
+    private List<TextJustificator.LayoutLine> getLines() {
+        var item = BuiltInRegistries.ITEM.getKey(getScreen().getStack().getItem()).getPath();
+
+        return TextJustificator.justifyStyledText(minecraft.font, Component.translatable("relics.description." + item + ".description"), 320);
     }
 }

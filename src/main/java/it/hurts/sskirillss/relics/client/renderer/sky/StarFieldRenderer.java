@@ -5,6 +5,8 @@ import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
 import it.hurts.octostudios.octolib.util.OctoColor;
+import it.hurts.sskirillss.relics.client.renderer.GlowRenderer;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import org.joml.Matrix4f;
@@ -95,15 +97,21 @@ public class StarFieldRenderer {
             if (luminous) {
                 RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
 
-                var halo = AstralSprites.begin(AstralSprites.STAR_GLOW);
-                var glowColor = tone.getARGB();
-                var glowAlpha = (int) (255F * alpha * layer.glow());
+                var frame = AstralSprites.starSize(AstralSprites.STARS[i]);
+                var halo = GlowRenderer.beginSpots();
+                var glowColor = FastColor.ARGB32.color((int) (255F * alpha * layer.glow()), tone.getARGB());
 
                 for (var star : layer.stars()) {
                     var flash = star.flare(ticks);
-                    var size = star.size(flash);
+                    var radius = star.size(flash) * 2F;
 
-                    drawStar(halo, matrix, star, right, up, size * 2F, spin, glowColor, glowAlpha);
+                    if (billboard) {
+                        var position = star.position();
+
+                        GlowRenderer.spot(halo, matrix, position.x, position.y, position.z, right, up, radius, star.angle() + (float) spin,
+                                star.pulseOffset(), glowColor, frame.width(), frame.height());
+                    } else
+                        star.glow(halo, matrix, radius, star.angle() + spin, 1F, glowColor, frame);
                 }
 
                 AstralSprites.end(halo);
@@ -135,7 +143,7 @@ public class StarFieldRenderer {
 
     private static void drawStar(VertexConsumer buffer, Matrix4f matrix, SkyStar star, Vector3f right, Vector3f up, float size, double spin, int color, int alpha) {
         if (right == null)
-            star.quad(buffer, matrix, size, star.angle() + spin, 0F, color, alpha);
+            star.sprite(buffer, matrix, size, star.angle() + spin, color, alpha);
         else {
             var position = star.position();
 

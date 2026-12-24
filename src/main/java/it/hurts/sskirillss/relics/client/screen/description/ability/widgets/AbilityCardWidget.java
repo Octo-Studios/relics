@@ -20,7 +20,6 @@ import it.hurts.sskirillss.relics.client.screen.description.ability.AbilityDescr
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.base.AbstractDescriptionWidget;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionTextures;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
-import it.hurts.sskirillss.relics.client.screen.description.research.AbilityResearchScreen;
 import it.hurts.sskirillss.relics.client.screen.particle.PixelUIParticle;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.ClickAnimation;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.GrayscaleTextures;
@@ -119,7 +118,7 @@ public class AbilityCardWidget extends AbstractDescriptionWidget implements IHov
                         screen.rebuildWidgets();
                     }
                 } else
-                    minecraft.setScreen(new AbilityResearchScreen(minecraft.player, screen.container, screen.slot, screen, ability));
+                    screen.openResearch(ability);
             } else
                 screen.strikeLock(this);
         } else {

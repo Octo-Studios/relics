@@ -22,18 +22,29 @@ public class ScreenUtils {
 
         Minecraft.getInstance().getTextureManager().bindForSetup(texture);
 
-        int texSize = 19;
-        int cornerSize = 9;
+        var cornerSize = 9;
 
-        guiGraphics.blit(texture, x, y, cornerSize, cornerSize, 0, 0, cornerSize, cornerSize, texSize, texSize);
-        guiGraphics.blit(texture, x + cornerSize, y, width, cornerSize, cornerSize, 0, 1, cornerSize, texSize, texSize);
-        guiGraphics.blit(texture, x + cornerSize + width, y, cornerSize, cornerSize, cornerSize + 1, 0, cornerSize, cornerSize, texSize, texSize);
-        guiGraphics.blit(texture, x, y + cornerSize, cornerSize, height, 0, cornerSize, cornerSize, 1, texSize, texSize);
-        guiGraphics.blit(texture, x + width + cornerSize, y + cornerSize, cornerSize, height, cornerSize + 1, cornerSize, cornerSize, 1, texSize, texSize);
-        guiGraphics.blit(texture, x + cornerSize, y + cornerSize, width, height, cornerSize + 1, cornerSize + 1, 1, 1, texSize, texSize);
-        guiGraphics.blit(texture, x, y + height + cornerSize, cornerSize, cornerSize, 0, cornerSize + 1, cornerSize, cornerSize, texSize, texSize);
-        guiGraphics.blit(texture, x + cornerSize, y + height + cornerSize, width, cornerSize, cornerSize, cornerSize + 1, 1, cornerSize, texSize, texSize);
-        guiGraphics.blit(texture, x + cornerSize + width, y + cornerSize + height, cornerSize, cornerSize, cornerSize + 1, cornerSize + 1, cornerSize, cornerSize, texSize, texSize);
+        drawNineSlice(guiGraphics, texture, x, y, width + cornerSize * 2, height + cornerSize * 2, cornerSize);
+    }
+
+    public static void drawNineSlice(GuiGraphics graphics, ResourceLocation texture, int x, int y, int width, int height, int cornerSize) {
+        var texSize = cornerSize * 2 + 1;
+        var innerWidth = width - cornerSize * 2;
+        var innerHeight = height - cornerSize * 2;
+        var right = x + width - cornerSize;
+        var bottom = y + height - cornerSize;
+
+        graphics.blit(texture, x, y, 0, 0, cornerSize, cornerSize, texSize, texSize);
+        graphics.blit(texture, x + cornerSize, y, innerWidth, cornerSize, cornerSize, 0, 1, cornerSize, texSize, texSize);
+        graphics.blit(texture, right, y, cornerSize + 1, 0, cornerSize, cornerSize, texSize, texSize);
+
+        graphics.blit(texture, x, y + cornerSize, cornerSize, innerHeight, 0, cornerSize, cornerSize, 1, texSize, texSize);
+        graphics.blit(texture, x + cornerSize, y + cornerSize, innerWidth, innerHeight, cornerSize, cornerSize, 1, 1, texSize, texSize);
+        graphics.blit(texture, right, y + cornerSize, cornerSize, innerHeight, cornerSize + 1, cornerSize, cornerSize, 1, texSize, texSize);
+
+        graphics.blit(texture, x, bottom, 0, cornerSize + 1, cornerSize, cornerSize, texSize, texSize);
+        graphics.blit(texture, x + cornerSize, bottom, innerWidth, cornerSize, cornerSize, cornerSize + 1, 1, cornerSize, texSize, texSize);
+        graphics.blit(texture, right, bottom, cornerSize + 1, cornerSize + 1, cornerSize, cornerSize, texSize, texSize);
     }
 
     public static void drawCenteredString(GuiGraphics guiGraphics, Font font, Component text, int x, int y, int color, boolean dropShadow) {

@@ -10,6 +10,7 @@ import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstr
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSetAstralSatchelAim;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SSyncAstralSatchelCamera;
 import it.hurts.sskirillss.relics.network.packets.item.astral_satchel.C2SWithdrawAstralSatchelItem;
+import it.hurts.sskirillss.relics.utils.RenderUtils;
 import lombok.Getter;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
@@ -39,7 +40,6 @@ public class AstralSpace {
     public static final int WITHDRAW_STACK = 0;
 
     private static final Minecraft MC = Minecraft.getInstance();
-    private static final long CLOCK_START = System.nanoTime();
 
     private static Phase phase = Phase.NONE;
     private static boolean scene;
@@ -216,7 +216,7 @@ public class AstralSpace {
     }
 
     public static float getTime() {
-        return (System.nanoTime() - CLOCK_START) / 1.0E9F;
+        return RenderUtils.getAnimationTime();
     }
 
     public static AstralPalette getPalette() {

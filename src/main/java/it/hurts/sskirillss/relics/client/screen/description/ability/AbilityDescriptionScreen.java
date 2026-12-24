@@ -16,11 +16,13 @@ import it.hurts.sskirillss.relics.client.screen.description.general.widgets.Rank
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.ScrollbarWidget;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
 import it.hurts.sskirillss.relics.client.screen.description.relic.widgets.AbilityDescriptionContainerWidget;
+import it.hurts.sskirillss.relics.client.screen.description.research.AbilityResearchScreen;
 import it.hurts.sskirillss.relics.client.screen.utils.ScreenUtils;
 import it.hurts.sskirillss.relics.client.screen.utils.SelectionSlide;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.StrikeProgress;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
 import it.hurts.sskirillss.relics.network.packets.description.ability.C2SPacketAbilityUnlock;
+import it.hurts.sskirillss.relics.network.packets.research.C2SOpenResearch;
 import it.hurts.sskirillss.relics.utils.MathUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
 import it.hurts.sskirillss.relics.utils.data.SpriteAnchor;
@@ -42,12 +44,14 @@ import net.neoforged.api.distmarker.OnlyIn;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @OnlyIn(Dist.CLIENT)
 public class AbilityDescriptionScreen extends DescriptionScreen implements ITabbedDescriptionScreen, IPagedDescriptionScreen {
     public static final int REQUIRED_LOCK_HITS = 5;
     private final Map<String, StrikeProgress> lockStrikes = new HashMap<>();
+    private String pendingResearch;
 
     @Getter
     @Setter
@@ -84,6 +88,7 @@ public class AbilityDescriptionScreen extends DescriptionScreen implements ITabb
     @Override
     public void removed() {
         lockStrikes.clear();
+        pendingResearch = null;
 
         super.removed();
     }
@@ -105,6 +110,31 @@ public class AbilityDescriptionScreen extends DescriptionScreen implements ITabb
 
         if (hits == REQUIRED_LOCK_HITS)
             NetworkHandler.sendToServer(new C2SPacketAbilityUnlock(container, slot, stack.getItem(), ability));
+    }
+
+    public void openResearch(String ability) {
+        var relic = (IRelicItem) stack.getItem();
+        var research = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData();
+
+        if (research.isResearched() || research.getComponent().isStarsFound()) {
+            AbilityResearchScreen.open(this, research, List.of());
+
+            return;
+        }
+
+        pendingResearch = ability;
+
+        NetworkHandler.sendToServer(new C2SOpenResearch(container, slot, stack.getItem(), ability));
+    }
+
+    public void openResearch(String ability, ResourceLocation game, List<ResourceLocation> available) {
+        if (!ability.equals(pendingResearch) || !(stack.getItem() instanceof IRelicItem relic))
+            return;
+
+        var research = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData();
+
+        if (game.equals(research.getGameId()))
+            AbilityResearchScreen.open(this, research, available);
     }
 
     public void onResearchSync() {

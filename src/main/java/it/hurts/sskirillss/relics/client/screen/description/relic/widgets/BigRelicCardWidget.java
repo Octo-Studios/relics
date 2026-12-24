@@ -17,6 +17,7 @@ import it.hurts.sskirillss.relics.client.screen.utils.misc.FloatingTexts;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.LevelUpEffect;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.RerollAnimation;
 import it.hurts.sskirillss.relics.utils.MathUtils;
+import it.hurts.sskirillss.relics.utils.RenderUtils;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
 import it.hurts.sskirillss.relics.utils.data.SpriteAnchor;
 import net.minecraft.ChatFormatting;
@@ -38,7 +39,6 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RegisterClientReloadListenersEvent;
-import net.neoforged.neoforge.client.model.data.ModelData;
 
 import java.io.IOException;
 import java.util.Comparator;
@@ -271,8 +271,10 @@ public class BigRelicCardWidget extends AbstractDescriptionWidget implements IHo
     }
 
     public static int getItemColor(BakedModel model) {
-        var sprite = model.getParticleIcon(ModelData.EMPTY);
+        return getItemColor(RenderUtils.getItemSprite(model));
+    }
 
+    public static int getItemColor(TextureAtlasSprite sprite) {
         return SPRITE_COLORS.computeIfAbsent(sprite, icon -> averageColor(icon.contents().width(), icon.contents().height(), (x, y) -> icon.getPixelRGBA(0, x, y)));
     }
 

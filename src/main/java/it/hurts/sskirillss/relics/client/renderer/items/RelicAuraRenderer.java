@@ -3,11 +3,8 @@ package it.hurts.sskirillss.relics.client.renderer.items;
 import com.mojang.blaze3d.platform.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferUploader;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
-import com.mojang.blaze3d.vertex.Tesselator;
-import com.mojang.blaze3d.vertex.VertexFormat;
 import it.hurts.octostudios.octolib.util.OctoColor;
-import it.hurts.sskirillss.relics.client.renderer.sky.AstralSprites;
+import it.hurts.sskirillss.relics.client.renderer.GlowRenderer;
 import it.hurts.sskirillss.relics.client.style.base.RelicStyle;
 import it.hurts.sskirillss.relics.init.RelicsCoreShaders;
 import it.hurts.sskirillss.relics.init.RelicsRelicStyles;
@@ -19,16 +16,12 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.util.FastColor;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.client.model.data.ModelData;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
-import java.awt.Color;
-import java.util.Arrays;
-import java.util.Comparator;
+import java.awt.*;
+import java.util.*;
 import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 
 public class RelicAuraRenderer {
     private static final RelicStyle DEFAULT_STYLE = new RelicStyle();
@@ -38,56 +31,54 @@ public class RelicAuraRenderer {
     private static final int HUE_SECTORS = 12;
     private static final int MAX_ACCENTS = 3;
 
-    public static void render(GuiGraphics graphics, Player player, ItemStack stack, BakedModel model, boolean flawless) {
-        var shader = RelicsCoreShaders.RELIC_AURA_SHADER;
+    public static void render(GuiGraphics graphics, Player player, ItemStack stack, BakedModel model, int seed, boolean flawless) {
         var style = RelicsRelicStyles.getStyle(stack.getItem()).orElse(DEFAULT_STYLE);
         var colors = flawless ? style.getFlawlessAuraColors(player, stack) : style.getAuraColors(player, stack);
+        var sprite = RenderUtils.getItemSprite(model);
 
         if (!flawless && colors == null)
-            colors = SPRITE_COLORS.computeIfAbsent(model.getParticleIcon(ModelData.EMPTY), RelicAuraRenderer::extractAccents);
+            colors = SPRITE_COLORS.computeIfAbsent(sprite, RelicAuraRenderer::extractAccents);
 
-        if (shader == null || colors.isEmpty())
+        if (colors.isEmpty())
             return;
 
-        if (flawless) {
-            var start = style.getFlawlessStartColor(player, stack);
-            var end = style.getFlawlessEndColor(player, stack);
+        var start = flawless ? style.getFlawlessStartColor(player, stack) : null;
+        var end = flawless ? style.getFlawlessEndColor(player, stack) : null;
 
-            if (start == null || end == null)
-                return;
-
-            shader.safeGetUniform("StartColor").set(start.r(), start.g(), start.b(), start.a());
-            shader.safeGetUniform("EndColor").set(end.r(), end.g(), end.b(), end.a());
-        }
-
-        graphics.flush();
-
-        RenderSystem.enableBlend();
-        RenderSystem.blendFunc(GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
-        RenderSystem.depthMask(false);
-        RenderSystem.setShader(() -> shader);
-        RenderSystem.setShaderTexture(0, AstralSprites.STAR_GLOW);
-
-        shader.safeGetUniform("Time").set((player.tickCount + RenderUtils.getPartialTick(false)) / 20F);
-        shader.safeGetUniform("Phase").set(BuiltInRegistries.ITEM.getId(stack.getItem()) * 2.4F);
-        shader.safeGetUniform("LayerCount").set(colors.size());
-        shader.safeGetUniform("Flawless").set(flawless ? 1 : 0);
+        if (flawless && (start == null || end == null))
+            return;
 
         var pose = new Matrix4f(graphics.pose().last().pose());
         var depthScale = Vector3f.length(pose.m20(), pose.m21(), pose.m22());
 
         pose.translateLocal(0F, 0F, -16F * Math.min(1F, depthScale));
 
-        var buffer = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX_COLOR);
+        draw(graphics, player, pose, sprite.contents().width(), sprite.contents().height(),
+                GlowRenderer.phaseOffset(BuiltInRegistries.ITEM.getKey(stack.getItem()).hashCode() ^ seed), colors, start, end);
+    }
 
-        for (var color : colors) {
-            var argb = color.getARGB();
+    public static void renderIconAura(GuiGraphics graphics, Player player, String icon, float x, float y, List<OctoColor> colors, OctoColor start, OctoColor end) {
+        var pose = new Matrix4f(graphics.pose().last().pose()).translate(x, y, -1F);
 
-            buffer.addVertex(pose, -16F, -16F, 0F).setUv(0F, 0F).setColor(argb);
-            buffer.addVertex(pose, -16F, 16F, 0F).setUv(0F, 1F).setColor(argb);
-            buffer.addVertex(pose, 16F, 16F, 0F).setUv(1F, 1F).setColor(argb);
-            buffer.addVertex(pose, 16F, -16F, 0F).setUv(1F, 0F).setColor(argb);
-        }
+        draw(graphics, player, pose, Math.round(x * 2F), Math.round(y * 2F), GlowRenderer.phaseOffset(icon.hashCode()), colors, start, end);
+    }
+
+    private static void draw(GuiGraphics graphics, Player player, Matrix4f pose, int width, int height, float phase, List<OctoColor> colors, OctoColor start, OctoColor end) {
+        if (RelicsCoreShaders.SPOT_GLOW_SHADER == null)
+            return;
+
+        graphics.flush();
+
+        RenderSystem.enableBlend();
+        RenderSystem.blendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA,
+                GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+        RenderSystem.depthMask(false);
+
+        var time = (player.tickCount + RenderUtils.getPartialTick(false)) / 20F;
+        var buffer = GlowRenderer.beginSpots(time, start == null ? 12F : 16F, colors.size(), start, end);
+
+        for (var color : colors)
+            GlowRenderer.spot(buffer, pose, 0F, 0F, 0F, 16F, phase, color.getARGB(), width, height);
 
         BufferUploader.drawWithShader(buffer.buildOrThrow());
 

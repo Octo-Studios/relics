@@ -33,6 +33,7 @@ public class Relics {
         RelicsCreativeTabs.register(bus);
         RelicsBlockEntities.register(bus);
         RelicsScalingModels.register(bus);
+        RelicsResearchGames.register(bus);
         RelicsDataComponents.register(bus);
         RelicsRelicContainers.register(bus);
     }

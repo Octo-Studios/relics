@@ -54,8 +54,6 @@ public abstract class AbstractPlateWidget extends AbstractDescriptionWidget impl
     public final void renderWidget(GuiGraphics guiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
         var poseStack = guiGraphics.pose();
 
-        var player = minecraft.player;
-
         poseStack.pushPose();
 
         poseStack.translate(getX() + getWobbleX(pPartialTick), getY() + getWobbleY(pPartialTick), 0);
@@ -74,6 +72,8 @@ public abstract class AbstractPlateWidget extends AbstractDescriptionWidget impl
                 .end();
 
         poseStack.translate(0F, 0F, 10F);
+
+        renderIconAura(guiGraphics);
 
         this.renderIcon(guiGraphics, 3, 3, pMouseX, pMouseY, pPartialTick);
 
@@ -114,6 +114,10 @@ public abstract class AbstractPlateWidget extends AbstractDescriptionWidget impl
     public void onTick() {
         pulseO = pulse;
         pulse = pulse < PULSE_THRESHOLD ? 0F : pulse * PULSE_DECAY;
+    }
+
+    protected void renderIconAura(GuiGraphics graphics) {
+
     }
 
     public void renderIcon(GuiGraphics guiGraphics, int x, int y, int mouseX, int mouseY, float partialTick) {

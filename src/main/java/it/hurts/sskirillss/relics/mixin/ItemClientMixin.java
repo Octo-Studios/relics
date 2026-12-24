@@ -1,5 +1,6 @@
 package it.hurts.sskirillss.relics.mixin;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.init.RelicsHotkeys;
 import net.minecraft.ChatFormatting;
@@ -21,9 +22,7 @@ import java.util.List;
 public class ItemClientMixin {
 	@Inject(method = "appendHoverText", at = @At("HEAD"))
 	public void appendHoverText(ItemStack stack, Item.TooltipContext context, List<Component> tooltip, TooltipFlag flag, CallbackInfo ci) {
-		Item item = stack.getItem();
-		
-		if (!(item instanceof IRelicItem))
+		if (!(stack.getItem() instanceof IRelicItem) || !RenderSystem.isOnRenderThread())
 			return;
 		
 		tooltip.add(Component.literal(" "));

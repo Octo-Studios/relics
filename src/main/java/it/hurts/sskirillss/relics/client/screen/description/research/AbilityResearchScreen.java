@@ -1,152 +1,393 @@
 package it.hurts.sskirillss.relics.client.screen.description.research;
 
-import com.google.common.collect.Lists;
-import com.google.common.collect.Multimap;
-import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
-import com.mojang.math.Axis;
-import it.hurts.sskirillss.relics.Relics;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.api.relics.ResearchComponent;
+import it.hurts.sskirillss.relics.api.relics.data.ResearchData;
+import it.hurts.sskirillss.relics.api.research.ResearchGame;
+import it.hurts.sskirillss.relics.client.renderer.GlowRenderer;
+import it.hurts.sskirillss.relics.client.renderer.sky.AstralSprites;
 import it.hurts.sskirillss.relics.client.screen.base.IHoverableWidget;
+import it.hurts.sskirillss.relics.client.screen.description.ability.AbilityDescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionTextures;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
-import it.hurts.sskirillss.relics.client.screen.description.misc.TextJustificator;
-import it.hurts.sskirillss.relics.client.screen.description.research.misc.BurnPoint;
+import it.hurts.sskirillss.relics.client.screen.description.research.misc.ResearchLink;
+import it.hurts.sskirillss.relics.client.screen.description.research.misc.ThreadTint;
+import it.hurts.sskirillss.relics.client.screen.description.research.particles.FogParticles;
 import it.hurts.sskirillss.relics.client.screen.description.research.particles.ResearchParticleData;
+import it.hurts.sskirillss.relics.client.screen.description.research.widgets.ChangeResearchGameWidget;
 import it.hurts.sskirillss.relics.client.screen.description.research.widgets.HintWidget;
+import it.hurts.sskirillss.relics.client.screen.description.research.widgets.ResearchGameWidget;
 import it.hurts.sskirillss.relics.client.screen.description.research.widgets.StarWidget;
 import it.hurts.sskirillss.relics.client.screen.utils.ParticleStorage;
 import it.hurts.sskirillss.relics.init.RelicsCoreShaders;
-import it.hurts.sskirillss.relics.init.RelicsSounds;
+import it.hurts.sskirillss.relics.init.RelicsResearchScreens;
 import it.hurts.sskirillss.relics.items.relics.base.data.research.ResearchTemplate;
-import it.hurts.sskirillss.relics.items.relics.base.data.research.StarData;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
-import it.hurts.sskirillss.relics.network.packets.research.PacketManageLink;
+import it.hurts.sskirillss.relics.network.packets.research.PacketChangeResearchGame;
+import it.hurts.sskirillss.relics.network.packets.research.PacketResearchAction;
+import it.hurts.sskirillss.relics.network.packets.research.PacketResearchHint;
+import it.hurts.sskirillss.relics.research.ConstellationStage;
 import it.hurts.sskirillss.relics.utils.MathUtils;
-import it.hurts.sskirillss.relics.utils.data.AnimationData;
 import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
 import it.hurts.sskirillss.relics.utils.data.SpriteAnchor;
-import net.minecraft.ChatFormatting;
+import lombok.Getter;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractButton;
-import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec2;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.api.distmarker.OnlyIn;
-import org.apache.commons.lang3.tuple.Pair;
 import org.joml.Matrix4f;
-import org.joml.Vector2f;
-import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL14;
 
 import javax.annotation.Nullable;
 import java.awt.*;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Objects;
+import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.ObjIntConsumer;
 
 @OnlyIn(Dist.CLIENT)
-public class AbilityResearchScreen extends DescriptionScreen {
+public abstract class AbilityResearchScreen extends DescriptionScreen {
+    protected static final int PIXEL_SIZE = ResearchTemplate.CARD_SCALE;
+    protected static final int CARD_WIDTH = ResearchTemplate.CARD_WIDTH * PIXEL_SIZE;
+    protected static final int CARD_HEIGHT = ResearchTemplate.CARD_HEIGHT * PIXEL_SIZE;
+    protected static final float STAR_RADIUS = CARD_WIDTH * 0.12F;
+    private static final int GLOW_COLOR = 0xD65AFF;
+    static final int MAX_RESEARCH_PROGRESS = 40;
+    static final int INK_FADE_MS = 400;
+
+    static final int BACKGROUND_LEFT = 60;
+    static final int BACKGROUND_TOP = 45;
+    protected static final int PAGE_CENTER = ResearchScroll.PAGE_CENTER;
+    private static final int BOARD_LEFT = PAGE_CENTER - 87 / 2;
+    private static final int BOARD_TOP = ResearchScroll.SCROLL_TOP + ResearchScroll.SCROLL_HEIGHT - 4;
+
+    private static TextureTarget panelTarget;
+
+    private final ResearchFog fog = new ResearchFog(this);
+    private final ResearchScroll scroll = new ResearchScroll(this);
+    ResearchTransitions transitions;
+
+    protected final Map<Integer, Vec2> stars = new LinkedHashMap<>();
+    protected final Map<Integer, StarWidget> widgets = new LinkedHashMap<>();
+    protected FogParticles fogParticles;
+    protected List<ResearchLink> links = List.of();
+    protected List<Consumer<ResearchGuide>> guideScenes = List.of();
+    protected ResearchComponent lastResearch;
+    protected ResourceLocation cardTexture;
+    protected int researchProgress;
+    protected float fogSpread;
+
+    private ResearchGame game;
+    private ResourceLocation gameId;
+    private List<ResourceLocation> availableGames;
+    private List<Integer> hintedStars = List.of();
+    private String gamePrefix;
+    private Language layoutLanguage;
+    private ResourceLocation cardLocation;
+    private ResearchCounter hoveredCounter;
+
+    @Getter
+    private boolean showingInstructions;
+
+    @Getter
+    private int availableHintCount;
+
+    @Getter
+    private boolean hintActive;
+
     public final String ability;
 
-    @Nullable
-    public StarData selectedStar;
-
-    private static final int REVEAL_MAX_POINTS = 128;
-
-    private static TextureTarget revealTarget;
-
-    private List<BurnPoint> points = new ArrayList<>();
-    private List<StarWidget> stars = new ArrayList<>();
-
-    private final int maxResearchProgress = 40;
-    private int researchProgress = 0;
-
-    public final int backgroundHeight = 256;
-    public final int backgroundWidth = 418;
-
-    public int x;
-    public int y;
-
-    public AbilityResearchScreen(Player player, int container, int slot, Screen screen, String ability) {
-        super(player, container, slot, screen);
+    protected AbilityResearchScreen(AbilityDescriptionScreen screen, String ability) {
+        super(Minecraft.getInstance().player, screen.container, screen.slot, screen);
 
         this.ability = ability;
     }
 
-    public int getTotalConnectionsCount(StarData star) {
-        if (!(stack.getItem() instanceof IRelicItem relic))
-            return 0;
-
-        var template = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getTemplate();
-
-        if (template == null)
-            return 0;
-
-        return template.getResearchTemplate().getConnectedStars(star).size();
+    public static void open(AbilityDescriptionScreen screen, ResearchData research, List<ResourceLocation> available) {
+        Minecraft.getInstance().setScreen(create(screen, research, available));
     }
 
-    public int getOccupiedConnectionsCount(StarData star) {
-        if (!(stack.getItem() instanceof IRelicItem relic))
-            return 0;
+    private static AbilityResearchScreen create(AbilityDescriptionScreen screen, ResearchData research, List<ResourceLocation> available) {
+        var id = research.getGameId();
+        var next = RelicsResearchScreens.create(id, screen, research.getAbilityData().getId());
 
-        int index = star.getIndex();
+        next.game = research.getGame();
+        next.gameId = id;
+        next.gamePrefix = ResearchTranslations.gamePrefix(id);
+        next.availableGames = available;
 
-        return (int) relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData().getLinks().entries().stream()
-                .filter(entry -> entry.getKey() == index || entry.getValue() == index)
-                .map(entry -> entry.getKey() < entry.getValue()
-                        ? entry.getKey() + "-" + entry.getValue()
-                        : entry.getValue() + "-" + entry.getKey())
-                .distinct()
-                .count();
+        return next;
+    }
+
+    public ResearchData getResearch() {
+        var relic = (IRelicItem) stack.getItem();
+
+        return relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData();
+    }
+
+    public void updateGames(ResourceLocation selected, List<ResourceLocation> available) {
+        var research = getResearch();
+
+        if (!selected.equals(research.getGameId()))
+            return;
+
+        if (game != research.getGame())
+            showGame(research, available);
+        else if (!availableGames.equals(available)) {
+            availableGames = available;
+            updateGameButtons(research);
+        }
+    }
+
+    private void showGame(ResearchData research, List<ResourceLocation> available) {
+        var next = create((AbilityDescriptionScreen) screen, research, available);
+        var constellation = next.game == ConstellationStage.INSTANCE;
+
+        if (!research.isResearched())
+            fog.startCardFade();
+
+        scroll.changePage(research.isResearched());
+
+        if (constellation)
+            next.fog.startChange(hasFog());
+
+        next.transitions = transitions;
+        transitions = null;
+        minecraft.setScreen(next);
+
+        if (minecraft.screen != next) {
+            if (minecraft.screen == this)
+                transitions = next.transitions;
+            else if (next.transitions != null)
+                next.transitions.release();
+
+            next.transitions = null;
+            return;
+        }
+
+        if (constellation) {
+            var particles = ParticleStorage.getParticlesData();
+            var previous = particles.remove(getClass());
+
+            if (previous != null)
+                particles.computeIfAbsent(next.getClass(), key -> new ArrayList<>()).addAll(previous);
+        }
+    }
+
+    protected void submitAction(List<Integer> input) {
+        var research = getResearch();
+
+        if (game == research.getGame() && research.getAbilityData().mayResearch())
+            NetworkHandler.sendToServer(new PacketResearchAction(container, slot, ability, research.getGameId(), input));
+    }
+
+    public void requestGameChange(int step) {
+        if (!(stack.getItem() instanceof IRelicItem))
+            return;
+
+        var research = getResearch();
+
+        if (game == research.getGame())
+            NetworkHandler.sendToServer(new PacketChangeResearchGame(container, slot, ability, research.getGameId(), step));
+    }
+
+    public void requestHints(boolean all) {
+        var research = getResearch();
+
+        if (game == research.getGame())
+            NetworkHandler.sendToServer(new PacketResearchHint(container, slot, ability, research.getGameId(), all ? getAvailableHintCount() : 1, all));
+    }
+
+    protected boolean isDrawn(ResearchLink link) {
+        return lastResearch.isResearched();
+    }
+
+    protected List<Integer> getHints() {
+        return lastResearch.getGameState(gameId).hints();
+    }
+
+    protected List<Integer> getHintedStars() {
+        return List.of();
+    }
+
+    public boolean shouldShowConnections(int star, boolean highlighted) {
+        return highlighted || hintedStars.contains(star);
+    }
+
+    public int getOccupiedConnectionsCount(int index) {
+        var count = 0;
+
+        for (var link : links)
+            if ((link.from() == index || link.to() == index) && isDrawn(link))
+                count++;
+
+        return count;
     }
 
     @Override
     protected void init() {
         super.init();
 
-        this.x = (this.width - this.backgroundWidth) / 2;
-        this.y = (this.height - this.backgroundHeight) / 2;
+        if (transitions == null)
+            transitions = new ResearchTransitions();
 
         if (stack == null || !(stack.getItem() instanceof IRelicItem relic))
             return;
 
-        researchProgress = 0;
-
-        stars.clear();
-        points.clear();
-
-        var template = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getTemplate();
+        var data = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability);
+        var template = data.getTemplate();
 
         if (template == null)
             return;
 
-        this.addRenderableWidget(new HintWidget(x + 192, y + 198, this));
+        researchProgress = 0;
+        lastResearch = null;
+        layoutLanguage = null;
+        clearStatusMessage();
 
-        int starSize = 17;
+        stars.clear();
+        widgets.clear();
+        fog.reset();
+        ParticleStorage.getParticles(this).clear();
+        fogParticles = new FogParticles(this, CARD_WIDTH, CARD_HEIGHT);
 
-        for (var entry : template.getResearchTemplate().getStars().values())
-            stars.add(this.addWidget(new StarWidget((int) (x + 67 + (entry.getX() * 5F) - starSize / 2F), (int) (y + 54 + (entry.getY() * 5F) - starSize / 2F), this, entry)));
+        var research = data.getResearchData();
+
+        updateGameButtons(research);
+        addRenderableWidget(scroll.createTab(false));
+        addRenderableWidget(scroll.createTab(true));
+        addWidget(scroll.init());
+
+        var pattern = template.getResearchTemplate();
+
+        for (var star : pattern.getStars().values()) {
+            var pos = star.getPos().scale(PIXEL_SIZE);
+
+            stars.put(star.getIndex(), pos);
+            widgets.put(star.getIndex(), new StarWidget(cardLeft() + (int) pos.x - 9, cardTop() + (int) pos.y - 9, this, star, pattern.getConnectedStars(star).size()));
+        }
+
+        links = pattern.getLinks().entries().stream()
+                .map(pair -> new ResearchLink(pair.getKey(), pair.getValue(), stars.get(pair.getKey()), stars.get(pair.getValue())))
+                .toList();
+
+        initGame(pattern);
+        syncResearch(research);
+    }
+
+    private void updateGameButtons(ResearchData research) {
+        children().stream()
+                .filter(widget -> widget instanceof HintWidget || widget instanceof ResearchGameWidget || widget instanceof ChangeResearchGameWidget)
+                .toList().forEach(this::removeWidget);
+
+        var boardX = x + BOARD_LEFT;
+        var buttonY = y + BOARD_TOP + 6;
+
+        if (game == ConstellationStage.INSTANCE || research.isResearched()) {
+            addRenderableWidget(new HintWidget(boardX + 32, buttonY, this));
+
+            return;
+        }
+
+        var previous = research.getAdjacentGame(-1, availableGames);
+        var remaining = research.getRemainingGames(availableGames).count();
+
+        addRenderableWidget(new HintWidget(boardX + (previous == null ? 17 : 11), buttonY, this));
+        addRenderableWidget(new ChangeResearchGameWidget(boardX + (previous == null ? 47 : 45), buttonY, this, remaining));
+
+        if (previous != null) {
+            addRenderableWidget(new ResearchGameWidget(boardX + 36, buttonY + 1, this, -1, previous));
+            addRenderableWidget(new ResearchGameWidget(boardX + 67, buttonY + 1, this, 1, research.getAdjacentGame(1, availableGames)));
+        }
+    }
+
+    protected void initGame(ResearchTemplate pattern) {
+
+    }
+
+    private void syncResearch(ResearchData research) {
+        var component = research.getComponent();
+
+        if (component.equals(lastResearch))
+            return;
+
+        var previous = lastResearch;
+        var finished = isGameCompleted(component);
+
+        lastResearch = component;
+        availableHintCount = finished ? 0 : research.getAvailableHints().size();
+        hintActive = availableHintCount > 0 && game.isHintActive(research);
+
+        if (!research.isResearched())
+            researchProgress = 0;
+
+        if (!finished)
+            syncProgress(research);
+        else if (previous == null || !isGameCompleted(previous))
+            onGameCompleted(previous);
+
+        var previousHints = hintedStars;
+        hintedStars = getHintedStars();
+
+        if (previous != null) {
+            var completed = component.isResearched() && !previous.isResearched();
+
+            if (completed) {
+                if (game != ConstellationStage.INSTANCE)
+                    updateGameButtons(research);
+
+                showingInstructions = false;
+                scroll.changePage(true);
+            } else if (!showingInstructions && component.isStarsFound() && !previous.isStarsFound())
+                scroll.changePage(false);
+
+            for (var entry : widgets.entrySet())
+                if (completed || hintedStars.contains(entry.getKey()) && !previousHints.contains(entry.getKey()))
+                    entry.getValue().flash();
+        }
+    }
+
+    private boolean isGameCompleted(ResearchComponent component) {
+        return component.isResearched() || game != ConstellationStage.INSTANCE && component.isStarsFound();
+    }
+
+    protected void syncProgress(ResearchData research) {
+        for (var widget : widgets.values())
+            widget.visible = false;
+    }
+
+    protected void onGameCompleted(@Nullable ResearchComponent previous) {
+        for (var widget : widgets.values())
+            widget.visible = true;
+    }
+
+    protected boolean isAnimating() {
+        return false;
     }
 
     @Override
@@ -160,494 +401,637 @@ public class AbilityResearchScreen extends DescriptionScreen {
     public void tick() {
         super.tick();
 
-        if (!(stack.getItem() instanceof IRelicItem relic))
+        if (!(stack.getItem() instanceof IRelicItem))
             return;
 
-        var abilityData = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability);
-        var template = abilityData.getTemplate();
+        var research = getResearch();
+        var next = research.getGame();
 
-        if (template == null)
+        if (next == null) {
+            onClose();
+
             return;
+        }
 
-        RandomSource random = minecraft.player.getRandom();
+        if (game != next && next != ConstellationStage.INSTANCE) {
+            showGame(research, availableGames);
 
-        if (abilityData.getResearchData().isResearched()) {
-            if (researchProgress >= 0 && researchProgress < maxResearchProgress) {
-                researchProgress++;
+            return;
+        }
 
-                if (researchProgress % 3 == 0) {
-                    ResearchTemplate researchData = template.getResearchTemplate();
+        syncResearch(research);
 
-                    for (var link : abilityData.getResearchData().getLinks().entries()) {
-                        var start = researchData.getStars().get(link.getKey()).getPos();
-                        var end = researchData.getStars().get(link.getValue()).getPos();
+        if (game != next && !research.isResearched() && !isAnimating()) {
+            showGame(research, List.of());
 
-                        executeForConnection(start, end, 0.75F, point -> {
-                            ParticleStorage.addParticle(this, new ResearchParticleData(new Color(100 + random.nextInt(150), random.nextInt(25), 200 + random.nextInt(50)),
-                                    point.x + MathUtils.randomFloat(random), point.y + MathUtils.randomFloat(random), 1F + (random.nextFloat() * 0.25F), 20 + random.nextInt(40 + researchProgress), random.nextFloat() * 0.025F));
-                        });
-                    }
+            return;
+        }
+
+        if (hasFog() && researchProgress < MAX_RESEARCH_PROGRESS)
+            fogParticles.tick();
+
+        transitions.tick(this);
+
+        for (var widget : widgets.values())
+            if (widget.visible)
+                widget.onTick();
+
+        if (research.isResearched() && researchProgress < MAX_RESEARCH_PROGRESS) {
+            researchProgress++;
+
+            if (researchProgress % 3 == 0) {
+                var progress = linkProgress(0F);
+
+                for (var link : links) {
+                    var count = Mth.ceil(link.length() * progress / 4F);
+
+                    for (var i = 0; i < count; i++)
+                        spawnParticle(link.chord(progress * i / count));
                 }
             }
         }
-
-        if (minecraft.player.tickCount % 3 == 0) {
-            var links = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData().getLinks();
-
-            for (var pair : links.entries()) {
-                var start = pair.getKey();
-                var end = pair.getValue();
-
-                var startStar = stars.stream().filter(entry -> entry.getStar().getIndex() == start).findFirst();
-                var endStar = stars.stream().filter(entry -> entry.getStar().getIndex() == end).findFirst();
-
-                if (startStar.isPresent() && endStar.isPresent())
-                    executeForConnection(startStar.get().getStar().getPos(), endStar.get().getStar().getPos(), 1.1F, point -> {
-                        addStaticPoint((int) point.x, (int) point.y, 0.06F, Pair.of(start, end));
-                    });
-            }
-
-            for (var pair : points.stream().map(BurnPoint::getLink).filter(Objects::nonNull).toList()) {
-                var start = pair.getKey();
-                var end = pair.getValue();
-
-                if (!links.containsEntry(start, end) && !links.containsEntry(end, start)) {
-                    this.points.stream().filter(point -> point.getLink() != null && point.getLink().getKey().equals(start) && point.getLink().getValue().equals(end)).forEach(entry -> {
-                        entry.setLink(null);
-                        entry.setTicker(point -> {
-                            int time = point.getLifeTime();
-
-                            if (time <= 0)
-                                return;
-
-                            point.setLifeTime(--time);
-
-                            float diff = Mth.clamp(point.getLifeTime(), 0.01F, point.getMaxLifeTime()) / point.getMaxLifeTime();
-
-                            point.setScaleO(point.getScale());
-                            point.setScale(point.getScale() * diff);
-                        });
-                    });
-                }
-            }
-        }
-
-        for (BurnPoint point : points)
-            point.tick();
     }
 
-    private void addAbstractPoint(BurnPoint point) {
-        if (points.size() >= 256)
+    protected void spawnParticle(Vec2 point) {
+        if (point.x < 0 || point.x > CARD_WIDTH || point.y < 0 || point.y > CARD_HEIGHT)
             return;
 
-        var optional = points.stream().filter(entry -> entry.getX() == point.getX() && entry.getY() == point.getY()).findAny();
+        var random = minecraft.player.getRandom();
 
-        if (optional.isPresent()) {
-            if (optional.get().getLifeTime() > 0)
-                return;
-        } else
-            optional = points.stream().filter(entry -> entry.getLifeTime() <= 0).findFirst();
-
-        if (optional.isEmpty())
-            points.add(point);
-        else optional.get().set(point);
+        spawnParticle(point, 20 + random.nextInt(40 + researchProgress), random.nextFloat() * 0.025F);
     }
 
-    private void addLivingPoint(int x, int y, int lifeTime, float scale) {
-        addAbstractPoint(BurnPoint.builder(x, y, scale)
-                .lifeTime(lifeTime)
-                .maxLifeTime(lifeTime)
-                .ticker(point -> {
-                    int time = point.getLifeTime();
+    protected ResearchParticleData spawnParticle(Vec2 point, int lifeTime, float verticalAcceleration) {
+        var random = minecraft.player.getRandom();
+        var particle = new ResearchParticleData(new Color(100 + random.nextInt(150), random.nextInt(25), 200 + random.nextInt(50)),
+                cardLeft() + point.x + MathUtils.randomFloat(random), cardTop() + point.y + MathUtils.randomFloat(random),
+                1F + random.nextFloat() * 0.25F, lifeTime, verticalAcceleration);
 
-                    if (time < 0)
-                        return;
+        ParticleStorage.addParticle(this, particle);
 
-                    point.setLifeTime(--time);
-
-                    float diff = Mth.clamp(point.getLifeTime(), 0.01F, point.getMaxLifeTime()) / point.getMaxLifeTime();
-
-                    point.setScaleO(point.getScale());
-                    point.setScale(point.getMaxScale() * diff);
-                })
-                .build());
-    }
-
-    private void addStaticPoint(int x, int y, float scale, Pair<Integer, Integer> link) {
-        addAbstractPoint(BurnPoint.builder(x, y, scale)
-                .scale(0F)
-                .lifeTime(1)
-                .maxLifeTime(8)
-                .ticker(point -> {
-                    point.setScaleO(point.getScale());
-
-                    if (researchProgress <= 0) {
-                        int time = point.getLifeTime();
-
-                        if (time >= point.getMaxLifeTime())
-                            return;
-
-                        point.setLifeTime(++time);
-
-                        float diff = Mth.clamp(point.getLifeTime(), 0.01F, point.getMaxLifeTime()) / point.getMaxLifeTime();
-
-                        point.setScale(point.getMaxScale() * diff);
-                    } else
-                        point.setScale(point.getScale() + (researchProgress * 0.00075F));
-                })
-                .link(link)
-                .build());
+        return particle;
     }
 
     @Override
     public void renderBackground(GuiGraphics guiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
         super.renderBackground(guiGraphics, pMouseX, pMouseY, pPartialTick);
 
-        LocalPlayer player = minecraft.player;
+        var player = minecraft.player;
 
-        if (stack == null || !(stack.getItem() instanceof IRelicItem relic) || player == null)
+        if (lastResearch == null || player == null)
             return;
 
-        var relicData = relic.getRelicData(player, stack);
-
-        if (relicData == null)
-            return;
-
-        PoseStack poseStack = guiGraphics.pose();
+        var poseStack = guiGraphics.pose();
 
         RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
 
-        {
-            float color = (float) (0.5F + (Math.sin((player.tickCount + pPartialTick) * 0.1F) * 0.1F));
+        var now = Util.getMillis();
 
-            GUIRenderer.begin(DescriptionTextures.getAbilityCardTexture(stack, ability), poseStack)
-                    .anchor(SpriteAnchor.TOP_LEFT)
-                    .color(color, color, color, 1F)
-                    .pos(x + 67, y + 54)
-                    .texSize(110, 155)
-                    .end();
-        }
+        transitions.update(now);
+        fog.update(now, game == ConstellationStage.INSTANCE);
+        updateResources();
 
-        {
-            var abilityData = relicData.getAbilitiesData().getAbilityData(ability);
-            var template = abilityData.getTemplate();
+        var time = player.tickCount + pPartialTick;
 
-            if (template == null)
-                return;
+        RelicsCoreShaders.REVEAL_SHADER.safeGetUniform("Time").set(time / 20F);
 
-            ResearchTemplate researchData = template.getResearchTemplate();
+        poseStack.pushPose();
 
-            for (var link : abilityData.getResearchData().getLinks().entries()) {
-                var start = researchData.getStars().get(link.getKey()).getPos();
-                var end = researchData.getStars().get(link.getValue()).getPos();
+        renderCard(guiGraphics, pMouseX, pMouseY, pPartialTick);
 
-                drawLink(poseStack, getScaledPos(start), getScaledPos(end), pMouseX, pMouseY, pPartialTick);
-            }
+        var paths = new ArrayList<List<Vec2>>();
 
-            if (selectedStar != null) {
-                var pos = selectedStar.getPos();
+        collectPaths(paths, pPartialTick);
 
-                drawLink(poseStack, getScaledPos(pos), new Vec2(pMouseX, pMouseY), pMouseX, pMouseY, pPartialTick);
-            }
-        }
+        if (!paths.isEmpty() || widgets.values().stream().anyMatch(widget -> widget.visible))
+            renderPanel(poseStack, cardLeft(), cardTop(), CARD_WIDTH, CARD_HEIGHT, true, () -> drawGlow(paths));
 
-        {
-            for (StarWidget widget : stars) {
+        pushCard(guiGraphics);
+
+        for (var path : paths)
+            drawLink(poseStack, path, time);
+
+        poseStack.popPose();
+
+        for (var widget : widgets.values())
+            if (widget.visible)
                 widget.renderWidget(guiGraphics, pMouseX, pMouseY, pPartialTick);
-            }
+
+        guiGraphics.disableScissor();
+
+        poseStack.translate(0, 0, 1);
+
+        if (hasFog() && researchProgress < MAX_RESEARCH_PROGRESS)
+            fog.render(guiGraphics, paths, cursor(pMouseX, pMouseY), pPartialTick, now, game != ConstellationStage.INSTANCE && !lastResearch.isResearched());
+
+        if (researchProgress == 0)
+            renderOverlay(guiGraphics, pMouseX, pMouseY, pPartialTick);
+
+        if (hasFog() && researchProgress < MAX_RESEARCH_PROGRESS)
+            fogParticles.render(guiGraphics, cardLeft(), cardTop(), pMouseX, pMouseY, pPartialTick, fogSpread == 1F);
+
+        RenderSystem.disableDepthTest();
+        guiGraphics.blit(DescriptionTextures.RESEARCH_BACKGROUND, x + BACKGROUND_LEFT, y + BACKGROUND_TOP, 0, 0, 246, 176, 246, 176);
+        RenderSystem.enableDepthTest();
+
+        hoveredCounter = scroll.render(guiGraphics, pMouseX, pMouseY, now, pPartialTick);
+
+        poseStack.popPose();
+
+        RenderSystem.disableDepthTest();
+        GUIRenderer.begin(DescriptionTextures.HINT_BACKGROUND, poseStack)
+                .anchor(SpriteAnchor.TOP_LEFT)
+                .pos(x + BOARD_LEFT, y + BOARD_TOP)
+                .end();
+        RenderSystem.enableDepthTest();
+    }
+
+    protected float cardBrightness(float partialTick) {
+        return 0.5F + Mth.sin((minecraft.player.tickCount + partialTick) * 0.1F) * 0.1F;
+    }
+
+    protected boolean hasFog() {
+        return true;
+    }
+
+    protected void renderCard(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+        var brightness = cardBrightness(partialTick);
+
+        GUIRenderer.begin(cardTexture, guiGraphics.pose())
+                .anchor(SpriteAnchor.TOP_LEFT)
+                .color(brightness, brightness, brightness, 1F)
+                .pos(cardLeft(), cardTop())
+                .texSize(CARD_WIDTH, CARD_HEIGHT)
+                .end();
+    }
+
+    private float linkProgress(float partialTick) {
+        return (float) Mth.smoothstep(Math.min(1F, (researchProgress - 1 + partialTick) / 10F));
+    }
+
+    protected void collectPaths(List<List<Vec2>> paths, float partialTick) {
+        if (researchProgress == 0)
+            return;
+
+        var progress = linkProgress(partialTick);
+
+        for (var link : links)
+            paths.add(List.of(link.start(), link.chord(progress)));
+    }
+
+    protected void renderOverlay(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
+
+    }
+
+    public void setShowingInstructions(boolean showingInstructions) {
+        this.showingInstructions = showingInstructions;
+        scroll.changeTab();
+    }
+
+    protected void onGoalChanged(boolean fadeCard) {
+        fog.onGoalChanged(fadeCard);
+
+        if (!showingInstructions)
+            scroll.changePage(false);
+    }
+
+    protected void onSamplesChanged() {
+        onSamplesChanged(Util.getMillis(), INK_FADE_MS);
+    }
+
+    protected void onSamplesChanged(long revealTime, int revealDuration) {
+        if (!showingInstructions && transitions.hasScroll())
+            transitions.startWindowFade(true, revealTime, revealDuration);
+    }
+
+    protected boolean isChangingSamples() {
+        return transitions.isChangingSamples();
+    }
+
+    private void updateResources() {
+        if (layoutLanguage != Language.getInstance()) {
+            layoutLanguage = Language.getInstance();
+            scroll.invalidateLayout();
+            cardLocation = null;
         }
 
-        {
-            poseStack.pushPose();
+        var location = DescriptionTextures.getAbilityCardLocation(stack, ability);
 
-            RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
-
-            RenderSystem.setShaderTexture(0, DescriptionTextures.RESEARCH_FOG);
-
-            List<Vector2f> positions = Lists.newArrayList(new Vector2f(pMouseX, pMouseY));
-            List<Float> scales = Lists.newArrayList(0.15F);
-            List<Float> noises = Lists.newArrayList(10F);
-
-            addLivingPoint(pMouseX, pMouseY, 3, 0.1F);
-
-            for (BurnPoint point : points) {
-                if (point.getLifeTime() <= 0)
-                    continue;
-
-                positions.add(new Vector2f(point.getX(), point.getY()));
-                scales.add(Mth.lerp(pPartialTick, point.getScaleO(), point.getScale()));
-                noises.add(point.getScale() * 75);
-            }
-
-            poseStack.translate(0, 0, 5000);
-
-            renderRevealingPanel(poseStack, x + 67, y + 54, 110, 155, positions, scales, noises, (player.tickCount + pPartialTick) / 50F);
-
-            GUIRenderer.begin(DescriptionTextures.RESEARCH_BACKGROUND, poseStack)
-                    .anchor(SpriteAnchor.TOP_LEFT)
-                    .pos(x + 60, y + 45)
-                    .end();
-
-            poseStack.popPose();
-        }
-
-        {
-            poseStack.pushPose();
-
-            var title = Component.translatable("relics.description.ability.research.rules").withStyle(ChatFormatting.BOLD);
-
-            poseStack.translate((int) (x + 184 + (102 / 2F) - (minecraft.font.width(title) / 2F / 1.3F)), y + 67, 0F);
-
-            poseStack.scale(0.75F, 0.75F, 1F);
-
-            guiGraphics.drawString(minecraft.font, title, 0, 0, DescriptionUtils.TEXT_COLOR, false);
-
-            poseStack.popPose();
-        }
-
-        {
-            poseStack.pushPose();
-
-            poseStack.translate(x + 191, y + 85, 0F);
-
-            poseStack.scale(0.5F, 0.5F, 1F);
-
-            var yOff = 0;
-
-            var description = new ArrayList<MutableComponent>();
-
-            description.add(Component.literal("1. ").append(Component.translatable("relics.description.ability.research.rule_1.title")).withStyle(ChatFormatting.BOLD).withColor(DescriptionUtils.POSITIVE_COLOR(true)));
-            description.add(Component.translatable("relics.description.ability.research.rule_1.description"));
-            description.add(Component.literal(" "));
-            description.add(Component.literal("2. ").append(Component.translatable("relics.description.ability.research.rule_2.title")).withStyle(ChatFormatting.BOLD).withColor(DescriptionUtils.NEUTRAL_COLOR(true)));
-            description.add(Component.translatable("relics.description.ability.research.rule_2.description"));
-            description.add(Component.literal(" "));
-            description.add(Component.literal("3. ").append(Component.translatable("relics.description.ability.research.rule_3.title")).withStyle(ChatFormatting.BOLD).withColor(DescriptionUtils.NEGATIVE_COLOR(true)));
-            description.add(Component.translatable("relics.description.ability.research.rule_3.description"));
-
-            for (var component : description) {
-                for (var line : TextJustificator.justifyStyledText(component, 180)) {
-                    guiGraphics.drawString(minecraft.font, line, 0, yOff, DescriptionUtils.TEXT_COLOR, false);
-
-                    yOff += 10;
-                }
-            }
-
-            poseStack.popPose();
+        if (!location.equals(cardLocation)) {
+            cardLocation = location;
+            cardTexture = DescriptionTextures.resolveCardTexture(location);
         }
     }
 
-    private void renderRevealingPanel(PoseStack matrices, float x, float y, float sizeX, float sizeY, List<Vector2f> points, List<Float> revealRadiuses, List<Float> noiseSpreads, float time) {
-        var shader = RelicsCoreShaders.REVEAL_SHADER;
+    protected Component getStatusMessage() {
+        return null;
+    }
 
-        if (shader == null)
-            return;
+    protected void showMistake(String key) {
+        scroll.status.show(gameText("message." + key));
+    }
 
-        var width = Mth.ceil(sizeX);
-        var height = Mth.ceil(sizeY);
+    protected void clearStatusMessage() {
+        scroll.status.clear();
+    }
 
-        var count = Math.min(REVEAL_MAX_POINTS, points.size());
+    protected void buildGoal(GoalLayout goal) {
+        goal.text(getRules());
+    }
 
-        var positions = new float[REVEAL_MAX_POINTS * 2];
-        var radiuses = new float[REVEAL_MAX_POINTS];
-        var noiseSpreadsArr = new float[REVEAL_MAX_POINTS];
+    protected final class GoalLayout {
+        final List<Row> rows = new ArrayList<>();
+        private int paragraphIndex;
+        int height;
 
-        for (var i = 0; i < count; i++) {
-            var point = points.get(i);
-
-            positions[i * 2] = (point.x - x) / sizeX;
-            positions[i * 2 + 1] = (point.y - y) / sizeY;
-
-            radiuses[i] = Math.max(revealRadiuses.get(i), 0.0001F);
-            noiseSpreadsArr[i] = noiseSpreads.get(i);
+        public void text(Component text) {
+            scroll.addGoalText(this, paragraphIndex++, text);
         }
 
-        if (revealTarget == null) {
-            revealTarget = new TextureTarget(width, height, false, Minecraft.ON_OSX);
+        public void samples(int size, ObjIntConsumer<GuiGraphics> draw) {
+            add(new Row(size + ResearchScroll.BURN_PADDING * 2, true, (graphics, top) -> draw.accept(graphics, top + ResearchScroll.BURN_PADDING)));
+        }
 
-            revealTarget.setFilterMode(GL11.GL_NEAREST);
-        } else if (revealTarget.width != width || revealTarget.height != height)
-            revealTarget.resize(width, height, Minecraft.ON_OSX);
+        public void row(int height, ObjIntConsumer<GuiGraphics> draw) {
+            add(new Row(height, false, draw));
+        }
+
+        private void add(Row row) {
+            rows.add(row);
+            height += row.height;
+        }
+
+        record Row(int height, boolean sample, ObjIntConsumer<GuiGraphics> draw) {
+        }
+    }
+
+    protected ResearchCounter starCounter() {
+        var found = 0;
+
+        for (var widget : widgets.values())
+            if (widget.visible)
+                found++;
+
+        return new ResearchCounter(ResearchCounter.Icon.STARS, "stars", found, stars.size());
+    }
+
+    protected List<ResearchCounter> getCounters() {
+        return List.of();
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        return scroll.mouseScrolled(mouseX, mouseY, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+    }
+
+    protected void renderInstructions(GuiGraphics graphics, float partialTick) {
+        scroll.renderInstructions(graphics, partialTick, game == ConstellationStage.INSTANCE);
+    }
+
+    protected void drawSampleBurn(PoseStack pose, int left, int top, int size) {
+        scroll.drawBurnedWindow(pose, left, top, size, size, ResearchScroll.BURN_PADDING);
+    }
+
+    protected String getRulesKey() {
+        return getHintKey();
+    }
+
+    protected MutableComponent gameText(String path) {
+        return Component.translatable(ResearchTranslations.gameKey(getRulesKey(), path));
+    }
+
+    protected Component getRules() {
+        return gameText("description");
+    }
+
+    public int getHintCost() {
+        return getResearch().getHintPlayerExperienceCost();
+    }
+
+    public MutableComponent getCompletionText() {
+        return Component.translatable(ResearchTranslations.sharedKey("completed"));
+    }
+
+    public String getHintKey() {
+        return gamePrefix;
+    }
+
+    protected void drawCorners(PoseStack pose, float centerX, float centerY, float radiusX, float radiusY, int color) {
+        drawCorners(pose, centerX, centerY, radiusX, radiusY, color, DescriptionTextures.RESEARCH_SCAN_CORNER, 8);
+    }
+
+    void drawCorners(PoseStack pose, float centerX, float centerY, float radiusX, float radiusY, int color, ResourceLocation texture, int size) {
+        var tint = new Color(color, true);
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+
+        for (var dx = -1; dx <= 1; dx += 2) {
+            for (var dy = -1; dy <= 1; dy += 2) {
+                pose.pushPose();
+                pose.translate(centerX + dx * radiusX, centerY + dy * radiusY, 0F);
+                pose.scale(-dx, -dy, 1F);
+
+                GUIRenderer.begin(texture, pose)
+                        .anchor(SpriteAnchor.TOP_LEFT)
+                        .texSize(size, size)
+                        .color(tint)
+                        .end();
+
+                pose.popPose();
+            }
+        }
+
+        RenderSystem.disableBlend();
+    }
+
+    float fogRadius(float progress) {
+        return fog.fogRadius(progress);
+    }
+
+    protected void closeOpening(Consumer<BufferBuilder> draw) {
+        fog.closeOpening(draw);
+    }
+
+    protected void closeCircle(Vec2 point, float radius) {
+        closeOpening(mask -> maskSegment(mask, point, point, radius, 1F, 1F));
+    }
+
+    protected void closePath(List<Vec2> path) {
+        fog.closePath(path);
+    }
+
+    protected void drawStarMask(BufferBuilder mask, float expansion) {
+        fog.drawStarMask(mask, expansion);
+    }
+
+    protected float getCursorRadius() {
+        return PIXEL_SIZE * 4F;
+    }
+
+    protected void drawCursorMask(BufferBuilder mask, Vec2 cursor) {
+        fog.drawCursorMask(mask, cursor);
+    }
+
+    protected void maskSegment(BufferBuilder mask, Vec2 start, Vec2 end, float radius, float startLife, float endLife) {
+        fog.maskSegment(mask, start, end, radius, startLife, endLife);
+    }
+
+    protected void maskSquare(BufferBuilder mask, Vec2 center, float radius, float corner, Vec2 star, float closingRadius) {
+        fog.maskSquare(mask, center, radius, corner, star, closingRadius);
+    }
+
+    void renderFog(PoseStack pose, int left, int top, int width, int height, Consumer<BufferBuilder> shapes) {
+        fog.renderFog(pose, left, top, width, height, shapes);
+    }
+
+    static TextureTarget createPanelTarget() {
+        var target = new TextureTarget(CARD_WIDTH, CARD_HEIGHT, false, Minecraft.ON_OSX);
+
+        target.setFilterMode(GL11.GL_NEAREST);
+        target.setClearColor(0F, 0F, 0F, 0F);
+
+        return target;
+    }
+
+    void drawPanel(TextureTarget target, Runnable draw) {
+        var clipped = GL11.glIsEnabled(GL11.GL_SCISSOR_TEST);
+
+        if (clipped)
+            GlStateManager._disableScissorTest();
 
         var projection = new Matrix4f(RenderSystem.getProjectionMatrix());
         var sorting = RenderSystem.getVertexSorting();
         var modelView = RenderSystem.getModelViewStack();
 
-        revealTarget.setClearColor(0F, 0F, 0F, 0F);
-        revealTarget.clear(Minecraft.ON_OSX);
-        revealTarget.bindWrite(true);
+        target.clear(Minecraft.ON_OSX);
+        target.bindWrite(true);
 
-        RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0F, width, height, 0F, 1000F, 21000F), VertexSorting.ORTHOGRAPHIC_Z);
+        RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0F, CARD_WIDTH, CARD_HEIGHT, 0F, 1000F, 21000F), VertexSorting.ORTHOGRAPHIC_Z);
 
         modelView.pushMatrix();
         modelView.translation(0F, 0F, -11000F);
 
         RenderSystem.applyModelViewMatrix();
-
-        RenderSystem.disableBlend();
-
-        RenderSystem.setShader(() -> shader);
-
-        shader.safeGetUniform("revealRadiuses").set(radiuses);
-        shader.safeGetUniform("noiseSpreads").set(noiseSpreadsArr);
-        shader.safeGetUniform("positions").set(positions);
-        shader.safeGetUniform("pointCount").set(count);
-        shader.safeGetUniform("pixelCount").set(110F);
-        shader.safeGetUniform("greenRadius").set(0.035F);
-        shader.safeGetUniform("size").set(sizeX, sizeY);
-        shader.safeGetUniform("time").set(time);
-        shader.safeGetUniform("col1").set(0F, 0F, 1F);
-        shader.safeGetUniform("col2").set(1F, 0F, 0F);
-
-        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
-
-        builder.addVertex(0F, 0F, 0F).setUv(0F, 0F);
-        builder.addVertex(width, 0F, 0F).setUv(1F, 0F);
-        builder.addVertex(width, height, 0F).setUv(1F, 1F);
-        builder.addVertex(0F, height, 0F).setUv(0F, 1F);
-        builder.addVertex(0F, height, 0F).setUv(0F, 1F);
-        builder.addVertex(width, height, 0F).setUv(1F, 1F);
-        builder.addVertex(width, 0F, 0F).setUv(1F, 0F);
-        builder.addVertex(0F, 0F, 0F).setUv(0F, 0F);
-
-        BufferUploader.drawWithShader(builder.buildOrThrow());
-
-        modelView.popMatrix();
-
-        RenderSystem.applyModelViewMatrix();
-        RenderSystem.setProjectionMatrix(projection, sorting);
-
-        Minecraft.getInstance().getMainRenderTarget().bindWrite(true);
-
+        RenderSystem.disableCull();
         RenderSystem.enableBlend();
-        RenderSystem.defaultBlendFunc();
+        RenderSystem.blendEquation(GL14.GL_MAX);
 
-        RenderSystem.setShader(GameRenderer::getPositionTexShader);
-        RenderSystem.setShaderTexture(0, revealTarget.getColorTextureId());
+        try {
+            draw.run();
+        } finally {
+            RenderSystem.blendEquation(GL14.GL_FUNC_ADD);
 
-        var mat = matrices.last().pose();
+            modelView.popMatrix();
 
-        builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+            RenderSystem.applyModelViewMatrix();
+            RenderSystem.setProjectionMatrix(projection, sorting);
+            minecraft.getMainRenderTarget().bindWrite(true);
 
-        builder.addVertex(mat, x, y, 0).setUv(0, 1);
-        builder.addVertex(mat, x + sizeX, y, 0).setUv(1, 1);
-        builder.addVertex(mat, x + sizeX, y + sizeY, 0).setUv(1, 0);
-        builder.addVertex(mat, x, y + sizeY, 0).setUv(0, 0);
-        builder.addVertex(mat, x, y + sizeY, 0).setUv(0, 0);
-        builder.addVertex(mat, x + sizeX, y + sizeY, 0).setUv(1, 0);
-        builder.addVertex(mat, x + sizeX, y, 0).setUv(1, 1);
-        builder.addVertex(mat, x, y, 0).setUv(0, 1);
+            if (clipped)
+                GlStateManager._enableScissorTest();
 
-        BufferUploader.drawWithShader(builder.buildOrThrow());
-
-        RenderSystem.disableBlend();
-    }
-
-    public Vec2 getScaledPos(Vec2 pos) {
-        int scale = 5;
-
-        return new Vec2(x + 67 + (pos.x * scale), y + 54 + (pos.y * scale));
-    }
-
-    private void drawLink(PoseStack poseStack, Vec2 start, Vec2 end, int mouseX, int mouseY, float partialTick) {
-        if (!(stack.getItem() instanceof IRelicItem relic))
-            return;
-
-        poseStack.pushPose();
-
-        float offset = (float) (Math.sin(((minecraft.player.tickCount + partialTick + start.length()) * 0.2F)) * 0.1F);
-        float color = 1.25F + offset;
-
-        if (!relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData().isResearched() && isHoveringConnection(start, end, mouseX, mouseY))
-            RenderSystem.setShaderColor(color, 0.25F, 0.25F, 0.75F + offset);
-        else
-            RenderSystem.setShaderColor(color, color, color, 0.75F + offset);
-
-        RenderSystem.enableBlend();
-
-        int width = 6;
-        int height = 4;
-
-        int distance = (int) Math.sqrt(start.distanceToSqr(end));
-
-        poseStack.translate(start.x, start.y, 0);
-
-        poseStack.mulPose(Axis.ZP.rotationDegrees(getAngle(start, end)));
-
-        poseStack.translate(-(width / 2F), -(height / 2F), 0);
-
-        RenderSystem.setShaderTexture(0, ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/gui/description/research/line.png"));
-
-        GUIRenderer.begin(ResourceLocation.fromNamespaceAndPath(Relics.MODID, "textures/gui/description/research/line.png"), poseStack)
-                .pos(0, 0)
-                .texSize(width, height * 6)
-                .patternSize(distance, height)
-                .anchor(SpriteAnchor.TOP_LEFT)
-                .animation(AnimationData.builder()
-                        .frame(0, 2).frame(1, 2).frame(2, 2)
-                        .frame(3, 2).frame(4, 2).frame(5, 2)
-                )
-                .end();
-
-        poseStack.mulPose(Axis.ZP.rotationDegrees(-getAngle(start, end)));
-
-        RenderSystem.disableBlend();
-
-        poseStack.popPose();
-    }
-
-    private void executeForConnection(Vec2 start, Vec2 end, float step, Consumer<Vec2> task) {
-        int steps = (int) (Math.sqrt(start.distanceToSqr(end)) / step);
-
-        Vec2 direction = new Vec2(end.x - start.x, end.y - start.y).normalized();
-
-        for (int i = 0; i <= steps; i++) {
-            Vec2 point = new Vec2(direction.x * step * i, direction.y * step * i).add(start);
-
-            task.accept(getScaledPos(point));
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
         }
     }
 
-    private boolean isHoveringConnection(Vec2 start, Vec2 end, int mouseX, int mouseY) {
-        float minDistance = 4F;
-        float thickness = 4F;
+    void renderPanel(PoseStack pose, int left, int top, int width, int height, boolean glow, Runnable draw) {
+        if (panelTarget == null)
+            panelTarget = createPanelTarget();
 
-        float x1 = start.x;
-        float y1 = start.y;
+        drawPanel(panelTarget, draw);
 
-        float x2 = end.x;
-        float y2 = end.y;
+        if (glow) {
+            beginGlow();
+            RenderSystem.setShader(GameRenderer::getPositionTexShader);
+        } else {
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.setShader(() -> RelicsCoreShaders.REVEAL_SHADER);
+            RelicsCoreShaders.REVEAL_SHADER.setSampler("FogSampler", minecraft.getTextureManager().getTexture(DescriptionTextures.RESEARCH_FOG));
+            RelicsCoreShaders.REVEAL_SHADER.setSampler("GarnetSampler", minecraft.getTextureManager().getTexture(DescriptionTextures.RESEARCH_FOG_GARNET));
+        }
 
-        double distanceToStart = Math.hypot(mouseX - x1, mouseY - y1);
-        double distanceToEnd = Math.hypot(mouseX - x2, mouseY - y2);
+        RenderSystem.setShaderTexture(0, panelTarget.getColorTextureId());
+        RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
 
-        if (distanceToStart < minDistance || distanceToEnd < minDistance)
-            return false;
+        drawPanelQuad(pose, left, top, width, height, (float) width / CARD_WIDTH, 1F - (float) height / CARD_HEIGHT);
 
-        double collinearity = (x2 - x1) * (mouseY - y1) - (y2 - y1) * (mouseX - x1);
+        if (glow)
+            endGlow();
+        else
+            RenderSystem.disableBlend();
+    }
 
-        double lineLength = Math.hypot(x2 - x1, y2 - y1);
-        double distanceFromLine = Math.abs(collinearity / lineLength);
+    static void drawPanelQuad(PoseStack pose, int left, int top, int width, int height, float u, float v) {
+        var matrix = pose.last().pose();
+        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
 
-        if (distanceFromLine > thickness / 2)
-            return false;
+        builder.addVertex(matrix, left, top + height, 0F).setUv(0F, v);
+        builder.addVertex(matrix, left + width, top + height, 0F).setUv(u, v);
+        builder.addVertex(matrix, left + width, top, 0F).setUv(u, 1F);
+        builder.addVertex(matrix, left, top, 0F).setUv(0F, 1F);
 
-        return Math.min(x1, x2) - thickness / 2 <= mouseX && mouseX <= Math.max(x1, x2) + thickness / 2
-                && Math.min(y1, y2) - thickness / 2 <= mouseY && mouseY <= Math.max(y1, y2) + thickness / 2;
+        BufferUploader.drawWithShader(builder.buildOrThrow());
+    }
+
+    protected static void drawMarkerGlow(PoseStack pose, float x, float y, int size, float radius, int color, int seed) {
+        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+        RenderSystem.disableCull();
+
+        var glow = GlowRenderer.beginSpots();
+
+        GlowRenderer.spot(glow, pose.last().pose(), x, y, radius, GlowRenderer.phaseOffset(seed), FastColor.ARGB32.color(200, color), size);
+        AstralSprites.end(glow);
+
+        RenderSystem.enableCull();
+        RenderSystem.defaultBlendFunc();
+    }
+
+    private void beginGlow() {
+        RenderSystem.enableBlend();
+        RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
+        RenderSystem.depthMask(false);
+        RenderSystem.disableCull();
+    }
+
+    private void endGlow() {
+        RenderSystem.enableCull();
+        RenderSystem.depthMask(true);
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.disableBlend();
+    }
+
+    protected void drawGlow(List<List<Vec2>> paths) {
+        var matrix = new Matrix4f();
+        var starGlow = GlowRenderer.beginSpots();
+
+        for (var entry : stars.entrySet()) {
+            var widget = widgets.get(entry.getKey());
+
+            if (!widget.visible)
+                continue;
+
+            var point = entry.getValue();
+            var flash = widget.getFlash();
+            var radius = 24F + flash * 6F;
+            var alpha = (int) ((230F + flash * 15F) * widget.getOpacity());
+
+            GlowRenderer.spot(starGlow, matrix, point.x + 0.5F, point.y + 0.5F, radius, GlowRenderer.phaseOffset(entry.getKey()),
+                    FastColor.ARGB32.color(alpha, GLOW_COLOR), StarWidget.FRAME_SIZE);
+        }
+
+        AstralSprites.end(starGlow);
+
+        if (paths.isEmpty())
+            return;
+
+        var lineGlow = GlowRenderer.beginLines(1F, 1F, 0F);
+
+        for (var index = 0; index < paths.size(); index++) {
+            var path = paths.get(index);
+            var phase = GlowRenderer.phaseOffset(index);
+            var active = isActiveThread(path);
+
+            for (var i = 1; i < path.size(); i++) {
+                var from = path.get(i - 1);
+                var to = path.get(i);
+
+                var tint = threadTint(path, i);
+                var color = AstralSprites.mix(GLOW_COLOR, 0xFF2030, tint.error());
+                var alpha = active ? (int) (220F * tint.opacity() * (1F - tint.error() * 0.5F)) : 180;
+
+                GlowRenderer.line(lineGlow, from.x + 0.5F, from.y + 0.5F, to.x + 0.5F, to.y + 0.5F, 16F, phase, alpha << 24 | color);
+            }
+        }
+
+        AstralSprites.end(lineGlow);
+    }
+
+    protected boolean isActiveThread(List<Vec2> path) {
+        return false;
+    }
+
+    protected ThreadTint threadTint(List<Vec2> path, int index) {
+        return ThreadTint.NORMAL;
+    }
+
+    protected Vec2 threadOffset(Vec2 previous, Vec2 point, Vec2 next) {
+        return new Vec2(previous.y - next.y, next.x - previous.x).normalized().scale(2F);
+    }
+
+    private void drawLink(PoseStack poseStack, List<Vec2> path, float time) {
+        if (path.size() < 2)
+            return;
+
+        var offset = Mth.sin((time + path.getFirst().length()) * 0.2F) * 0.1F;
+        var color = 1.25F + offset;
+
+        RenderSystem.enableBlend();
+        RenderSystem.defaultBlendFunc();
+        RenderSystem.setShaderColor(color, color, color, 1F);
+
+        drawThread(poseStack.last().pose(), path, isActiveThread(path) ? 1F : 0.75F + offset, false);
+
+        RenderSystem.setShaderColor(1F, 1F, 1F, 1F);
+        RenderSystem.disableBlend();
+    }
+
+    protected void drawThread(Matrix4f matrix, List<Vec2> path, float opacity, boolean fade) {
+        RenderSystem.disableCull();
+        RenderSystem.setShader(fade ? () -> RelicsCoreShaders.ASTRAL_GLOW_SHADER : GameRenderer::getPositionTexColorShader);
+        RenderSystem.setShaderTexture(0, DescriptionTextures.RESEARCH_LINE);
+
+        var builder = Tesselator.getInstance().begin(VertexFormat.Mode.TRIANGLE_STRIP, DefaultVertexFormat.POSITION_TEX_COLOR);
+        var frame = minecraft.level.getGameTime() / 2 % 6;
+        var length = 0F;
+
+        for (var i = 0; i < path.size(); i++) {
+            var point = path.get(i);
+            var prev = path.get(Math.max(0, i - 1));
+            var next = path.get(Math.min(path.size() - 1, i + 1));
+            var normal = threadOffset(prev, point, next);
+
+            length += Mth.sqrt(point.distanceToSqr(prev));
+
+            var tint = threadTint(path, i);
+            var green = 1F - tint.error() * 0.8F;
+            var blue = 1F - tint.error() * 0.9F;
+            var alpha = opacity * tint.opacity();
+
+            if (fade)
+                alpha *= Math.min(1F, length / 4F) * (float) Mth.smoothstep(1F - (float) i / (path.size() - 1));
+
+            builder.addVertex(matrix, point.x - normal.x, point.y - normal.y, 0).setUv(length / 6F, frame / 6F).setColor(1F, green, blue, alpha);
+            builder.addVertex(matrix, point.x + normal.x, point.y + normal.y, 0).setUv(length / 6F, (frame + 1) / 6F).setColor(1F, green, blue, alpha);
+        }
+
+        BufferUploader.drawWithShader(builder.buildOrThrow());
+
+        RenderSystem.enableCull();
     }
 
     @Override
     public void render(GuiGraphics guiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
+        hoveredCounter = null;
+
         super.render(guiGraphics, pMouseX, pMouseY, pPartialTick);
 
-        for (GuiEventListener listener : this.children()) {
-            if (listener instanceof AbstractButton button && button.isHovered()
-                    && button instanceof IHoverableWidget widget) {
-                guiGraphics.pose().translate(0, 0, 100);
+        var pose = guiGraphics.pose();
 
+        pose.pushPose();
+        pose.translate(0, 0, 100);
+
+        if (hoveredCounter != null)
+            DescriptionUtils.drawActionTooltip(guiGraphics, minecraft.font, List.of(hoveredCounter.tooltip(getRulesKey())), pMouseX + 2, pMouseY);
+
+        for (var listener : this.children())
+            if (listener instanceof AbstractButton button && button.visible && button.isHovered()
+                    && button instanceof IHoverableWidget widget)
                 widget.onHovered(guiGraphics, pMouseX, pMouseY);
-            }
-        }
+
+        pose.popPose();
     }
 
     @Override
@@ -661,94 +1045,35 @@ public class AbilityResearchScreen extends DescriptionScreen {
         return super.keyPressed(pKeyCode, pScanCode, pModifiers);
     }
 
-    @Override
-    public boolean mouseClicked(double pMouseX, double pMouseY, int pButton) {
-        if (stack.getItem() instanceof IRelicItem relic && !relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData().isResearched() && pButton == GLFW.GLFW_MOUSE_BUTTON_LEFT) {
-            var abilityData = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability);
-            var template = abilityData.getTemplate();
-
-            if (template == null)
-                return super.mouseClicked(pMouseX, pMouseY, pButton);
-
-            ResearchTemplate researchData = template.getResearchTemplate();
-
-            Pair<Integer, Integer> toRemove = null;
-
-            for (var link : abilityData.getResearchData().getLinks().entries())
-                if (isHoveringConnection(getScaledPos(researchData.getStars().get(link.getKey()).getPos()), getScaledPos(researchData.getStars().get(link.getValue()).getPos()), (int) pMouseX, (int) pMouseY))
-                    toRemove = Pair.of(link.getKey(), link.getValue());
-
-            if (toRemove != null)
-                removeLink(toRemove.getKey(), toRemove.getValue());
-        }
-
-        return super.mouseClicked(pMouseX, pMouseY, pButton);
+    protected final int cardLeft() {
+        return x + BACKGROUND_LEFT + 7;
     }
 
-    public void addLink(int start, int end) {
-        var startStar = stars.stream().filter(entry -> entry.getStar().getIndex() == start).findFirst();
-        var endStar = stars.stream().filter(entry -> entry.getStar().getIndex() == end).findFirst();
-
-        if (startStar.isEmpty() || endStar.isEmpty())
-            return;
-
-        var random = minecraft.player.getRandom();
-
-        NetworkHandler.sendToServer(new PacketManageLink(container, slot, ability, PacketManageLink.Operation.ADD, start, end));
-
-        executeForConnection(startStar.get().getStar().getPos(), endStar.get().getStar().getPos(), 0.25F, point -> {
-            ParticleStorage.addParticle(this, new ResearchParticleData(new Color(100 + random.nextInt(150), random.nextInt(25), 200 + random.nextInt(50)),
-                    point.x + MathUtils.randomFloat(random), point.y + MathUtils.randomFloat(random), 1F + (random.nextFloat() * 0.25F), 20 + random.nextInt(60), random.nextFloat() * 0.025F));
-        });
+    protected final int cardTop() {
+        return y + BACKGROUND_TOP + 9;
     }
 
-    public void removeLink(int start, int end) {
-        var startStar = stars.stream().filter(entry -> entry.getStar().getIndex() == start).findFirst();
-        var endStar = stars.stream().filter(entry -> entry.getStar().getIndex() == end).findFirst();
-
-        if (startStar.isEmpty() || endStar.isEmpty())
-            return;
-
-        var random = minecraft.player.getRandom();
-
-        NetworkHandler.sendToServer(new PacketManageLink(container, slot, ability, PacketManageLink.Operation.REMOVE, start, end));
-
-        executeForConnection(startStar.get().getStar().getPos(), endStar.get().getStar().getPos(), 0.1F, point -> {
-            ParticleStorage.addParticle(this, new ResearchParticleData(new Color(100 + random.nextInt(150), random.nextInt(25), 200 + random.nextInt(50)),
-                    point.x + MathUtils.randomFloat(random), point.y + MathUtils.randomFloat(random), 1F + (random.nextFloat() * 0.25F), 10 + random.nextInt(50), random.nextFloat() * 0.01F));
-        });
-
-        minecraft.getSoundManager().play(SimpleSoundInstance.forUI(RelicsSounds.DISCONNECT_STARS.get(), 0.75F + minecraft.player.getRandom().nextFloat() * 0.5F, 0.75F));
+    protected Vec2 cursor(double mouseX, double mouseY) {
+        return new Vec2((float) mouseX - cardLeft(), (float) mouseY - cardTop());
     }
 
-    @Override
-    public boolean mouseReleased(double pMouseX, double pMouseY, int pButton) {
-        if (stack.getItem() instanceof IRelicItem relic && pButton == GLFW.GLFW_MOUSE_BUTTON_LEFT && selectedStar != null) {
+    protected final boolean onCard(Vec2 point) {
+        return point.x >= 0 && point.x < CARD_WIDTH && point.y >= 0 && point.y < CARD_HEIGHT;
+    }
 
-            for (StarWidget widget : stars) {
-                if (!widget.isHovered())
-                    continue;
+    protected final void enableCardScissor(GuiGraphics graphics) {
+        graphics.enableScissor(cardLeft(), cardTop(), cardLeft() + CARD_WIDTH, cardTop() + CARD_HEIGHT);
+    }
 
-                Multimap<Integer, Integer> links = relic.getRelicData(minecraft.player, stack).getAbilitiesData().getAbilityData(ability).getResearchData().getLinks();
+    protected final void pushCard(GuiGraphics graphics) {
+        enableCardScissor(graphics);
+        graphics.pose().pushPose();
+        graphics.pose().translate(cardLeft(), cardTop(), 0F);
+    }
 
-                int start = selectedStar.getIndex();
-                int end = widget.getStar().getIndex();
-
-                StarData star = widget.getStar();
-
-                if (start == end || getOccupiedConnectionsCount(star) >= getTotalConnectionsCount(star)
-                        || links.containsEntry(start, end) || links.containsEntry(end, start))
-                    continue;
-
-                addLink(start, end);
-
-                break;
-            }
-
-            selectedStar = null;
-        }
-
-        return super.mouseReleased(pMouseX, pMouseY, pButton);
+    protected final void popCard(GuiGraphics graphics) {
+        graphics.pose().popPose();
+        graphics.disableScissor();
     }
 
     @Override
@@ -772,6 +1097,16 @@ public class AbilityResearchScreen extends DescriptionScreen {
     }
 
     @Override
+    public void removed() {
+        if (transitions != null) {
+            transitions.release();
+            transitions = null;
+        }
+
+        super.removed();
+    }
+
+    @Override
     public void onClose() {
         screen.rebuildWidgets();
 
@@ -781,14 +1116,5 @@ public class AbilityResearchScreen extends DescriptionScreen {
     @Override
     public boolean isPauseScreen() {
         return false;
-    }
-
-    public float getAngle(Vec2 from, Vec2 to) {
-        float angle = (float) Math.toDegrees(Math.atan2(to.y - from.y, to.x - from.x));
-
-        if (angle < 0)
-            angle += 360;
-
-        return angle;
     }
 }

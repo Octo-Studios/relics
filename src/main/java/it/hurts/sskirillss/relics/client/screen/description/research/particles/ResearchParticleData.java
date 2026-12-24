@@ -9,10 +9,8 @@ import it.hurts.sskirillss.relics.utils.data.GUIRenderer;
 import it.hurts.sskirillss.relics.utils.data.SpriteAnchor;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
-import net.minecraft.util.RandomSource;
 import org.lwjgl.opengl.GL11;
 
 import java.awt.*;
@@ -32,15 +30,17 @@ public class ResearchParticleData extends ParticleData {
     public void tick(Screen screen) {
         super.tick(screen);
 
-        LocalPlayer player = screen.getMinecraft().player;
+        var player = screen.getMinecraft().player;
 
         if (player == null)
             return;
 
-        RandomSource random = player.getRandom();
+        var random = player.getRandom();
+        var lifePercentage = (float) getLifeTime() / getMaxLifeTime();
+        var drift = Math.sin(getLifeTime() * 0.15F) * (0.1F + random.nextFloat() * 0.5F);
 
-        setX((float) (getX() + (Math.sin(getLifeTime() * 0.15F) * (0.1F + (random.nextFloat() * 0.5F)))));
-        setY(getY() - (getLifeTime() * verticalAcceleration));
+        setX((float) (getX() + drift + getDeltaX() * lifePercentage));
+        setY(getY() - getLifeTime() * verticalAcceleration + getDeltaY() * lifePercentage);
     }
 
     @Override

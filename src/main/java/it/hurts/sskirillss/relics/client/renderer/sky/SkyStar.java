@@ -2,6 +2,7 @@ package it.hurts.sskirillss.relics.client.renderer.sky;
 
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import it.hurts.octostudios.octolib.util.OctoColor;
+import net.minecraft.client.resources.metadata.animation.FrameSize;
 import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import org.joml.Matrix4f;
@@ -39,18 +40,30 @@ record SkyStar(Vector3f position, float size, float angle, float pulseOffset, fl
         return FastColor.ARGB32.colorFromFloat(1F, red, green, blue);
     }
 
-    void quad(VertexConsumer buffer, Matrix4f matrix, float radius, double spin, float inset, int color, int alpha) {
+    void glow(VertexConsumer buffer, Matrix4f matrix, float radius, double spin, float reveal, int argb, FrameSize frame) {
+        quad(buffer, matrix, radius * reveal, spin, argb, reveal, frame);
+    }
+
+    void sprite(VertexConsumer buffer, Matrix4f matrix, float radius, double spin, int color, int alpha) {
+        quad(buffer, matrix, radius, spin, FastColor.ARGB32.color(alpha, color), 1F, null);
+    }
+
+    private void quad(VertexConsumer buffer, Matrix4f matrix, float radius, double spin, int argb, float reveal, FrameSize frame) {
         var sin = (float) Math.sin(spin) * radius;
         var cos = (float) Math.cos(spin) * radius;
-        var argb = FastColor.ARGB32.color(alpha, color);
 
         for (var i = 0; i < 4; i++) {
             var x = (i & 2) - 1;
             var y = (i + 1 & 2) - 1;
 
-            vertex(buffer, matrix, x * cos - y * sin, y * cos + x * sin)
-                    .setUv(x < 0 ? inset : 1F - inset, y < 0 ? inset : 1F - inset)
-                    .setColor(argb);
+            var vertex = vertex(buffer, matrix, x * cos - y * sin, y * cos + x * sin);
+
+            if (frame == null)
+                vertex.setUv(x < 0 ? 0F : 1F, y < 0 ? 0F : 1F);
+            else
+                vertex.setUv(pulseOffset, reveal).setUv2(frame.width(), frame.height());
+
+            vertex.setColor(argb);
         }
     }
 

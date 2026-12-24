@@ -1,5 +1,7 @@
 package it.hurts.sskirillss.relics.client.screen.description.general.widgets;
 
+import it.hurts.octostudios.octolib.util.OctoColor;
+import it.hurts.sskirillss.relics.client.renderer.items.RelicAuraRenderer;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.base.AbstractPlateWidget;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionTextures;
@@ -19,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class PlayerExperiencePlateWidget extends AbstractPlateWidget {
+    private static final List<OctoColor> GLOW = List.of(new OctoColor(0xB0A6CC34));
     private static final int BAR_WIDTH = 52;
     private static final int BAR_HEIGHT = 2;
     private static final int ANIMATION_DURATION = 16;
@@ -64,6 +67,11 @@ public class PlayerExperiencePlateWidget extends AbstractPlateWidget {
         }
 
         progressEffect.tick(getScreen(), minecraft.player.getRandom(), getX() + 1, getY() + height - 3, 1F, 1F);
+    }
+
+    @Override
+    protected void renderIconAura(GuiGraphics graphics) {
+        RelicAuraRenderer.renderIconAura(graphics, minecraft.player, getIcon(), 11F, 10F, GLOW, null, null);
     }
 
     @Override

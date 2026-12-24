@@ -1,11 +1,11 @@
 package it.hurts.sskirillss.relics.client.screen.description.general.widgets;
 
-import com.mojang.math.Axis;
+import it.hurts.octostudios.octolib.util.OctoColor;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.client.renderer.items.RelicAuraRenderer;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.base.AbstractPlateWidget;
 import it.hurts.sskirillss.relics.utils.MathUtils;
-import it.hurts.sskirillss.relics.utils.RenderUtils;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -17,50 +17,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class RelicProgressPlateWidget extends AbstractPlateWidget {
+    private static final List<OctoColor> GLOW = List.of(new OctoColor(0xB0FDCD23));
+    private static final OctoColor RAY_START = new OctoColor(0xFFFFFF00);
+    private static final OctoColor RAY_END = new OctoColor(0x00FF0000);
+
     public RelicProgressPlateWidget(int x, int y, DescriptionScreen provider) {
         super(x, y, provider, "progress");
     }
 
     @Override
-    public void renderContent(GuiGraphics guiGraphics, int pMouseX, int pMouseY, float pPartialTick) {
-        var player = this.minecraft.player;
+    protected void renderIconAura(GuiGraphics graphics) {
+        var stack = getScreen().getStack();
+        var flawless = ((IRelicItem) stack.getItem()).getRelicData(minecraft.player, stack).isFlawless();
 
-        if (player == null)
-            return;
-
-        var stack = this.getScreen().getStack();
-        var relic = (IRelicItem) stack.getItem();
-
-        var poseStack = guiGraphics.pose();
-
-        var time = player.tickCount + pPartialTick;
-
-        if (!relic.getRelicData(player, stack).isFlawless())
-            return;
-
-        poseStack.pushPose();
-
-        poseStack.translate(10.5F, 10F, -1);
-        poseStack.scale(16F, 16F, 16F);
-
-        var beams = 8;
-
-        for (int i = 0; i < beams; i++) {
-            var angle = (float) (i * 2F * Math.PI / beams);
-
-            poseStack.pushPose();
-
-            poseStack.mulPose(Axis.ZP.rotation(angle));
-            poseStack.mulPose(Axis.ZP.rotation(time * 0.025F));
-
-            var length = 0.85F + ((i % 2 == 0 ? Math.sin(time * 0.25F) : Math.cos(time * 0.25F)) * 0.1F);
-
-            RenderUtils.renderFlatBeam(guiGraphics, pPartialTick, (float) length, 0.45F, 0xFFFFFF00, 0x00FF0000);
-
-            poseStack.popPose();
-        }
-
-        poseStack.popPose();
+        RelicAuraRenderer.renderIconAura(graphics, minecraft.player, getIcon(), 10.5F, 10F, GLOW, flawless ? RAY_START : null, flawless ? RAY_END : null);
     }
 
     @Override

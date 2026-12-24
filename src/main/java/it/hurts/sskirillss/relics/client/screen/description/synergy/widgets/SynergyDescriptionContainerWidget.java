@@ -71,7 +71,7 @@ public class SynergyDescriptionContainerWidget extends DescriptionContainerWidge
             poseStack.translate(0, -shiftY, 0);
         }
 
-        hoveredStat = TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (getX() + 7) * 2, getY() * 2, 320, minecraft.font, layout, mouseX * 2, mouseY * 2 + shiftY);
+        hoveredStat = TextJustificator.renderJustifiedDescriptionWithStatBoxes(guiGraphics, (getX() + 7) * 2, getY() * 2, minecraft.font, layout, mouseX * 2, mouseY * 2 + shiftY);
 
         poseStack.popPose();
 

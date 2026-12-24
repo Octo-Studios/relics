@@ -8,15 +8,24 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.screens.LoadingOverlay;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.util.Mth;
+import net.neoforged.neoforge.client.model.data.ModelData;
 import org.apache.commons.lang3.tuple.Pair;
 import org.joml.Matrix4f;
 
 public class RenderUtils {
+    private static final long CLOCK_START = System.nanoTime();
+
+    public static float getAnimationTime() {
+        return (System.nanoTime() - CLOCK_START) / 1.0E9F;
+    }
+
     public static float getPartialTick(boolean ignorePause) {
         var tracker = Minecraft.getInstance().getTimer();
 
@@ -24,6 +33,16 @@ public class RenderUtils {
             return timer.deltaTickResidual;
 
         return tracker.getGameTimeDeltaPartialTick(true);
+    }
+
+    public static TextureAtlasSprite getItemSprite(BakedModel model) {
+        var sprite = model.getParticleIcon(ModelData.EMPTY);
+        var minecraft = Minecraft.getInstance();
+
+        if (minecraft.getOverlay() instanceof LoadingOverlay && minecraft.getTextureManager().getTexture(sprite.atlasLocation(), null) instanceof TextureAtlas atlas)
+            return atlas.getSprite(sprite.contents().name());
+
+        return sprite;
     }
 
     public static void drawOutlinedText(GuiGraphics guiGraphics, MutableComponent text, float x, float y, int textColor, int outlineColor) {
@@ -84,28 +103,5 @@ public class RenderUtils {
         matrix.popPose();
 
         BufferUploader.drawWithShader(builder.buildOrThrow());
-    }
-
-    public static void renderFlatBeam(GuiGraphics guiGraphics, float partialTicks, float length, float width, int startColor, int endColor) {
-        var builder = guiGraphics.bufferSource().getBuffer(RenderType.dragonRays());
-        var matrix4f = guiGraphics.pose().last().pose();
-
-        int startRed = (startColor >> 16) & 0xFF;
-        int startGreen = (startColor >> 8) & 0xFF;
-        int startBlue = startColor & 0xFF;
-        int startAlpha = Mth.clamp((int) (((startColor >> 24) & 0xFF) * (1F - partialTicks / 200F)), 0, 255);
-
-        int endRed = (endColor >> 16) & 0xFF;
-        int endGreen = (endColor >> 8) & 0xFF;
-        int endBlue = endColor & 0xFF;
-        int endAlpha = Mth.clamp((int) (((endColor >> 24) & 0xFF) * (1F - partialTicks / 200F)), 0, 255);
-
-        builder.addVertex(matrix4f, 0F, 0F, 0F).setColor(startRed, startGreen, startBlue, startAlpha);
-        builder.addVertex(matrix4f, width / 2F, length, 0F).setColor(endRed, endGreen, endBlue, endAlpha);
-        builder.addVertex(matrix4f, -width / 2F, length, 0F).setColor(endRed, endGreen, endBlue, endAlpha);
-
-        builder.addVertex(matrix4f, 0F, 0F, 0F).setColor(startRed, startGreen, startBlue, startAlpha);
-        builder.addVertex(matrix4f, -width / 2F, length, 0F).setColor(endRed, endGreen, endBlue, endAlpha);
-        builder.addVertex(matrix4f, width / 2F, length, 0F).setColor(endRed, endGreen, endBlue, endAlpha);
     }
 }

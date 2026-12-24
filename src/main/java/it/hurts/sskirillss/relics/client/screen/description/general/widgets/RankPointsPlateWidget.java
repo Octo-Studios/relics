@@ -1,7 +1,10 @@
 package it.hurts.sskirillss.relics.client.screen.description.general.widgets;
 
+import it.hurts.octostudios.octolib.util.OctoColor;
+import it.hurts.sskirillss.relics.client.renderer.items.RelicAuraRenderer;
 import it.hurts.sskirillss.relics.client.screen.description.base.DescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.description.general.widgets.base.AbstractPlateWidget;
+import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
 import it.hurts.sskirillss.relics.client.screen.description.relic.RelicDescriptionScreen;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.FloatingTexts;
 import it.hurts.sskirillss.relics.client.screen.utils.misc.RerollAnimation;
@@ -17,6 +20,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.List;
 
 public class RankPointsPlateWidget extends AbstractPlateWidget {
+    private static final List<OctoColor> GLOW = List.of(new OctoColor(0xB0FCAE04));
+
     private final FloatingTexts floatingTexts = new FloatingTexts();
     private long lastPoints;
 
@@ -44,6 +49,11 @@ public class RankPointsPlateWidget extends AbstractPlateWidget {
     }
 
     @Override
+    protected void renderIconAura(GuiGraphics graphics) {
+        RelicAuraRenderer.renderIconAura(graphics, minecraft.player, getIcon(), 11F, 10.5F, GLOW, null, null);
+    }
+
+    @Override
     public void renderContent(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         floatingTexts.render(graphics, minecraft.font, partialTick);
     }
@@ -51,8 +61,7 @@ public class RankPointsPlateWidget extends AbstractPlateWidget {
     @Override
     public List<MutableComponent> getHoverTooltip() {
         return List.of(
-                Component.translatable("relics.description.researching.general.rank_point.title").withStyle(ChatFormatting.BOLD, ChatFormatting.UNDERLINE)
-                        .append(" " + getValue(getScreen().getStack())),
+                DescriptionUtils.tooltipLabel("relics.description.researching.general.rank_point.title").append(getValue(getScreen().getStack())),
                 Component.literal(" "),
                 Screen.hasShiftDown() ? Component.translatable("relics.description.researching.general.rank_point.extra_info").withStyle(ChatFormatting.ITALIC)
                         : Component.translatable("relics.description.researching.general.extra_info")

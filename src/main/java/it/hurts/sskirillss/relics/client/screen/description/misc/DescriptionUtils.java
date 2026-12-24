@@ -5,6 +5,7 @@ import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
 import it.hurts.sskirillss.relics.api.relics.data.AbilityStatData;
+import it.hurts.sskirillss.relics.api.relics.data.ResearchData;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -158,7 +159,7 @@ public class DescriptionUtils {
         return lines;
     }
 
-    private static MutableComponent tooltipLabel(String key) {
+    public static MutableComponent tooltipLabel(String key) {
         return Component.empty().append(Component.translatable(key).withStyle(ChatFormatting.BOLD, ChatFormatting.UNDERLINE)).append(" ");
     }
 
@@ -249,6 +250,24 @@ public class DescriptionUtils {
         var source = getRelicSlot(menu, slot);
 
         return source != null && source.isActive() && !source.isFake() ? source : null;
+    }
+
+    @Nullable
+    public static ResearchData getActionResearch(Player player, int container, int slot, String ability) {
+        return getActionResearch(player, container, slot, ability, null);
+    }
+
+    @Nullable
+    public static ResearchData getActionResearch(Player player, int container, int slot, String ability, @Nullable Item expectedItem) {
+        var source = getActionSlot(player, container, slot);
+
+        if (source == null || expectedItem != null && !source.getItem().is(expectedItem))
+            return null;
+
+        var stack = source.getItem();
+        var data = ((IRelicItem) stack.getItem()).getRelicData(player, stack).getAbilitiesData().getAbilityData(ability);
+
+        return data != null && data.mayResearch() ? data.getResearchData() : null;
     }
 
     @Nullable

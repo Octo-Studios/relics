@@ -1,7 +1,7 @@
 package it.hurts.sskirillss.relics.handlers;
 
 import it.hurts.sskirillss.relics.api.events.relic.PlayerResearchChangedEvent;
-import it.hurts.sskirillss.relics.api.relics.PlayerResearchComponent;
+import it.hurts.sskirillss.relics.api.relics.ResearchComponent;
 import it.hurts.sskirillss.relics.init.RelicsAttachments;
 import it.hurts.sskirillss.relics.network.NetworkHandler;
 import it.hurts.sskirillss.relics.network.packets.research.S2CSyncPlayerResearch;
@@ -11,6 +11,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent.PlayerLoggedInEvent;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @EventBusSubscriber
 public class PlayerResearchHandler {
@@ -39,23 +42,54 @@ public class PlayerResearchHandler {
     }
 
     public static void sync(ServerPlayer player) {
-        var component = player.getData(RelicsAttachments.PLAYER_RESEARCH);
-        var packet = new S2CSyncPlayerResearch(player.getId(), component.getResearch());
-
-        NetworkHandler.sendToClient(packet, player);
-        NetworkHandler.sendToClientsTrackingEntity(packet, player);
+        syncTo(player, player);
+        NetworkHandler.sendToClientsTrackingEntity(trackingPacket(player), player);
     }
 
     public static void syncTo(ServerPlayer player, ServerPlayer target) {
-        var component = player.getData(RelicsAttachments.PLAYER_RESEARCH);
+        var packet = player == target
+                ? new S2CSyncPlayerResearch(player.getId(), Map.copyOf(player.getData(RelicsAttachments.PLAYER_RESEARCH).getResearch()), true)
+                : trackingPacket(player);
 
-        NetworkHandler.sendToClient(new S2CSyncPlayerResearch(player.getId(), component.getResearch()), target);
+        NetworkHandler.sendToClient(packet, target);
     }
 
-    public static void set(ServerPlayer player, PlayerResearchComponent component) {
-        player.setData(RelicsAttachments.PLAYER_RESEARCH, component);
-        NeoForge.EVENT_BUS.post(new PlayerResearchChangedEvent(player));
+    private static ResearchComponent publicResult(ResearchComponent component) {
+        return ResearchComponent.EMPTY.toBuilder()
+                .lockOpen(component.isLockOpen())
+                .researched(component.isResearched())
+                .starsFound(component.isResearched())
+                .build();
+    }
 
-        PlayerResearchHandler.sync(player);
+    private static S2CSyncPlayerResearch trackingPacket(ServerPlayer player) {
+        var results = new HashMap<String, ResearchComponent>();
+
+        player.getData(RelicsAttachments.PLAYER_RESEARCH).getResearch().forEach((key, component) -> {
+            if (component.isResearched() || component.isLockOpen())
+                results.put(key, publicResult(component));
+        });
+
+        return new S2CSyncPlayerResearch(player.getId(), results, true);
+    }
+
+    public static void set(ServerPlayer player, String key, ResearchComponent component) {
+        var data = player.getData(RelicsAttachments.PLAYER_RESEARCH);
+        var previous = data.getResearch().getOrDefault(key, ResearchComponent.EMPTY);
+
+        if (component.equals(previous))
+            return;
+
+        data.setResearch(key, component);
+        NetworkHandler.sendToClient(new S2CSyncPlayerResearch(player.getId(), Map.of(key, component), false), player);
+
+        if (previous.isResearched() == component.isResearched() && previous.isLockOpen() == component.isLockOpen())
+            return;
+
+        var result = publicResult(component);
+
+        NetworkHandler.sendToClientsTrackingEntity(new S2CSyncPlayerResearch(player.getId(), Map.of(key, result), false), player);
+
+        NeoForge.EVENT_BUS.post(new PlayerResearchChangedEvent(player));
     }
 }

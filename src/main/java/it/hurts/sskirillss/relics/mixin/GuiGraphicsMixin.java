@@ -109,6 +109,6 @@ public class GuiGraphicsMixin {
         if (player == null || !(stack.getItem() instanceof IRelicItem relic))
             return;
 
-        RelicAuraRenderer.render(graphics, player, stack, model, relic.getRelicData(player, stack).isVisuallyFlawless());
+        RelicAuraRenderer.render(graphics, player, stack, model, seed, relic.getRelicData(player, stack).isVisuallyFlawless());
     }
 }

@@ -9,11 +9,13 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import it.hurts.octostudios.octolib.util.OctoColor;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.client.renderer.GlowRenderer;
 import it.hurts.sskirillss.relics.items.relics.base.data.research.ResearchTemplate;
 import it.hurts.sskirillss.relics.items.relics.base.data.research.StarData;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FastColor;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
@@ -44,8 +46,11 @@ public class ConstellationRenderer {
     private static final float STAR_SPIN = 0.006F;
     private static final float STAR_DRIFT = 0.55F;
     private static final float PIXEL_SIZE = 0.24F;
-    private static final float GLOW_ALPHA = 0.45F;
-    private static final float LINE_GLOW_U = 22.5F / 32F;
+    private static final float STAR_GLOW_SCALE = 3F;
+    private static final float STAR_GLOW_ALPHA = 0.65F;
+    private static final float LINE_GLOW_RADIUS = 16F;
+    private static final float LINE_GLOW_ALPHA = 0.225F;
+    private static final float LINK_GLOW_ALPHA = 0.045F;
     private static final int SHAPE_CACHE_LIMIT = 64;
     private static final float MAX_DOT = Mth.cos(32F * Mth.DEG_TO_RAD);
     private static final Vector3f[] POSITIONS = makeConstellationPositions();
@@ -114,10 +119,8 @@ public class ConstellationRenderer {
         }
     }
 
-    private static BufferBuilder beginConstellationGlow() {
-        RenderSystem.disableCull();
-
-        return AstralSprites.begin(AstralSprites.STAR_GLOW);
+    private static BufferBuilder beginLineGlow(float opacity) {
+        return GlowRenderer.beginLines(2F, opacity, 1F / LINE_GLOW_RADIUS);
     }
 
     private static BufferBuilder beginConstellationLines() {
@@ -137,9 +140,11 @@ public class ConstellationRenderer {
     }
 
     private static void renderLinks(Matrix4f matrix, List<ConstellationLine> lines, double renderTime, StarColors color) {
-        var glow = beginConstellationGlow();
+        RenderSystem.disableCull();
 
-        addConstellationLines(glow, matrix, lines, lines.size(), 0F, renderTime, color.primary(), GLOW_ALPHA, true);
+        var glow = beginLineGlow(LINK_GLOW_ALPHA);
+
+        addConstellationLines(glow, matrix, lines, lines.size(), 0F, renderTime, color.primary(), 1F, true);
 
         AstralSprites.end(glow);
 
@@ -157,9 +162,11 @@ public class ConstellationRenderer {
         var lineAlpha = alpha * (astral ? 0.65F : 0.95F);
         var scale = astral ? 1.8F : 1F;
 
-        var glowBuffer = beginConstellationGlow();
-        var glowColor = color.primary().getARGB();
-        var glowAlpha = alpha * GLOW_ALPHA;
+        RenderSystem.disableCull();
+
+        var frame = AstralSprites.starSize(STAR_TEXTURE);
+        var starGlow = GlowRenderer.beginSpots();
+        var glowColor = FastColor.ARGB32.color((int) (alpha * STAR_GLOW_ALPHA * 255F), color.primary().getARGB());
 
         for (var i = 0; i < shape.stars().size(); i++) {
             var star = shape.stars().get(i);
@@ -168,16 +175,19 @@ public class ConstellationRenderer {
             drift(star, renderTime);
 
             if (reveal > 0F)
-                star.quad(glowBuffer, matrix, star.size() * scale * 2F * reveal, star.angle() + renderTime * STAR_SPIN,
-                        (1F - reveal) * 0.5F, glowColor, (int) (glowAlpha * 255F));
+                star.glow(starGlow, matrix, star.size() * scale * STAR_GLOW_SCALE, star.angle() + renderTime * STAR_SPIN, reveal, glowColor, frame);
         }
-
-        addConstellationLines(glowBuffer, matrix, shape.lines(), drawProgress, eraseProgress, renderTime, color.primary(), glowAlpha, true);
 
         if (!astral)
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE);
 
-        AstralSprites.end(glowBuffer);
+        AstralSprites.end(starGlow);
+
+        var lineGlow = beginLineGlow(LINE_GLOW_ALPHA);
+
+        addConstellationLines(lineGlow, matrix, shape.lines(), drawProgress, eraseProgress, renderTime, color.primary(), alpha, true);
+
+        AstralSprites.end(lineGlow);
 
         if (!astral)
             RenderSystem.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
@@ -206,7 +216,7 @@ public class ConstellationRenderer {
             if (reveal > 0F) {
                 var star = shape.stars().get(i);
 
-                star.quad(starBuffer, matrix, star.size() * scale, star.angle() + renderTime * STAR_SPIN, 0F,
+                star.sprite(starBuffer, matrix, star.size() * scale, star.angle() + renderTime * STAR_SPIN,
                         star.color(renderTime, tone), (int) (255F * alpha * reveal * star.alphaPulse(renderTime)));
             }
         }
@@ -456,7 +466,7 @@ public class ConstellationRenderer {
         var length = line.from().distance(line.to());
         var rise = length * line.rise();
         var pixel = Math.max(PIXEL_SIZE, Math.abs(rise) / line.steps());
-        var brightness = glow ? 0F : alpha * (end - start) * (0.9F + 0.1F * wave(renderTime, 0.031F, line.pulseOffset()));
+        var brightness = glow ? alpha : alpha * (end - start) * (0.9F + 0.1F * wave(renderTime, 0.031F, line.pulseOffset()));
 
         for (var step = 0; step <= line.steps(); step++) {
             var left = Math.max(start, (step - 0.5F) / line.steps());
@@ -471,12 +481,12 @@ public class ConstellationRenderer {
                 var progress = i == 0 || i == 3 ? left : right;
                 var proximity = Math.abs(2F * progress - 1F);
                 var side = i < 2 ? 1F : -1F;
-                var edge = glow ? side * 16F - 0.5F : side * (0.5F + 0.35F * proximity);
+                var edge = side * (glow ? LINE_GLOW_RADIUS : 0.5F + 0.35F * proximity);
                 var offset = (row - progress) * rise + pixel * edge;
                 var vertex = line.vertex(buffer, matrix, progress + offset * line.rise() / length, offset * line.run());
 
                 if (glow)
-                    vertex.setUv(LINE_GLOW_U, i < 2 ? 0F : 1F).setColor(tone.r(), tone.g(), tone.b(), alpha);
+                    vertex.setUv(line.pulseOffset() + progress * Mth.TWO_PI, 0F).setColor(tone.r(), tone.g(), tone.b(), brightness);
                 else
                     vertex.setColor(tone.r(), tone.g(), tone.b(), brightness * Mth.lerp(proximity, 0.4F, 1F));
             }

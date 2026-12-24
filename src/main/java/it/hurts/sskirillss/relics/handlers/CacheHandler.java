@@ -10,16 +10,27 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Function;
 
 public class CacheHandler {
-    private static final Map<TemplateCacheKey, RelicTemplate> TEMPLATE_CACHE = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75F, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<TemplateCacheKey, RelicTemplate> eldest) {
-            return size() > 1024;
-        }
-    });
+    private static final List<Map<?, ?>> TEMPLATE_CACHES = new CopyOnWriteArrayList<>();
+    private static final Map<TemplateCacheKey, RelicTemplate> TEMPLATE_CACHE = createTemplateCache();
+
+    public static <K, V> Map<K, V> createTemplateCache() {
+        var cache = Collections.synchronizedMap(new LinkedHashMap<K, V>(16, 0.75F, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
+                return size() > 1024;
+            }
+        });
+
+        TEMPLATE_CACHES.add(cache);
+
+        return cache;
+    }
 
     public static RelicTemplate getOrCreateTemplate(TemplateCacheKey key, Function<TemplateCacheKey, RelicTemplate> factory) {
         synchronized (TEMPLATE_CACHE) {
@@ -44,7 +55,7 @@ public class CacheHandler {
     }
 
     public static void clearTemplateCache() {
-        TEMPLATE_CACHE.clear();
+        TEMPLATE_CACHES.forEach(Map::clear);
     }
 
     public record TemplateCacheKey(IRelicItem relic, Object state) {

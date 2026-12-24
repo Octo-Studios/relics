@@ -1,5 +1,6 @@
 package it.hurts.sskirillss.relics.client.handlers;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import it.hurts.sskirillss.relics.api.relics.IRelicItem;
 import it.hurts.sskirillss.relics.client.astral.AstralStorageOverlay;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
@@ -112,7 +113,7 @@ public class DescriptionHandler {
 
     @SubscribeEvent
     public static void onItemTooltip(ItemTooltipEvent event) {
-        if (!(event.getItemStack().getItem() instanceof IRelicItem))
+        if (!(event.getItemStack().getItem() instanceof IRelicItem) || !RenderSystem.isOnRenderThread())
             return;
 
         var filler = "|";

@@ -1,30 +1,22 @@
 package it.hurts.sskirillss.relics.network.packets.research;
 
-import com.google.common.collect.Multimap;
 import io.netty.buffer.ByteBuf;
 import it.hurts.sskirillss.relics.Relics;
-import it.hurts.sskirillss.relics.api.relics.IRelicItem;
+import it.hurts.sskirillss.relics.api.research.ResearchGameState;
 import it.hurts.sskirillss.relics.client.screen.description.misc.DescriptionUtils;
 import it.hurts.sskirillss.relics.init.RelicsSounds;
 import it.hurts.sskirillss.relics.utils.EntityUtils;
 import lombok.AllArgsConstructor;
 import lombok.Data;
-import net.minecraft.ChatFormatting;
-import net.minecraft.core.Holder;
-import net.minecraft.network.chat.Component;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
-import java.util.Map;
+import java.util.ArrayList;
 
 @Data
 @AllArgsConstructor
@@ -32,7 +24,9 @@ public class PacketResearchHint implements CustomPacketPayload {
     private final int container;
     private final int slot;
     private final String ability;
+    private final ResourceLocation game;
     private final int amount;
+    private final boolean all;
 
     public static final Type<PacketResearchHint> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(Relics.MODID, "research_hint"));
 
@@ -40,7 +34,9 @@ public class PacketResearchHint implements CustomPacketPayload {
             ByteBufCodecs.INT, PacketResearchHint::getContainer,
             ByteBufCodecs.INT, PacketResearchHint::getSlot,
             ByteBufCodecs.STRING_UTF8, PacketResearchHint::getAbility,
+            ResourceLocation.STREAM_CODEC, PacketResearchHint::getGame,
             ByteBufCodecs.INT, PacketResearchHint::getAmount,
+            ByteBufCodecs.BOOL, PacketResearchHint::isAll,
             PacketResearchHint::new
     );
 
@@ -51,96 +47,36 @@ public class PacketResearchHint implements CustomPacketPayload {
 
     public void handle(IPayloadContext ctx) {
         ctx.enqueueWork(() -> {
-            if (ctx.player().level().isClientSide())
+            var player = (ServerPlayer) ctx.player();
+            var research = DescriptionUtils.getActionResearch(player, container, slot, ability);
+
+            if (research == null || amount <= 0 || !game.equals(research.getGameId()))
                 return;
 
-            ServerPlayer player = (ServerPlayer) ctx.player();
+            var available = research.getAvailableHints();
 
-            if (player.containerMenu.containerId != container) {
-                causeError(player);
-
-                return;
-            }
-
-            ItemStack stack = DescriptionUtils.gatherRelicStack(player, slot);
-
-            if (!(stack.getItem() instanceof IRelicItem relic)) {
-                causeError(player);
-
-                return;
-            }
-
-            var data = relic.getRelicData(player, stack).getAbilitiesData().getAbilityData(ability);
-
-            if (data == null || !data.mayResearch() || amount <= 0)
+            if (available.isEmpty() || amount != (all ? available.size() : 1))
                 return;
 
-            var research = data.getResearchData();
+            if (!all && research.getGame().isHintActive(research))
+                return;
+
             var cost = (long) research.getHintPlayerExperienceCost() * amount;
 
             if (cost > Integer.MAX_VALUE || EntityUtils.getPlayerTotalExperience(player) < cost)
                 return;
 
-            player.giveExperiencePoints(-(int) cost);
+            var state = research.getGameState();
+            var hints = new ArrayList<>(state.hints());
 
-            research(player, stack, amount);
+            hints.addAll(available.subList(0, amount));
 
-            var random = player.getRandom();
+            if (cost > 0)
+                player.giveExperiencePoints(-(int) cost);
 
-            if (research.isComplete()) {
-                research.setResearched(true);
+            research.setGameState(new ResearchGameState(state.progress(), hints, all));
 
-                player.connection.send(new ClientboundSoundPacket(Holder.direct(RelicsSounds.FINISH_RESEARCH.get()), SoundSource.PLAYERS, player.getX(), player.getY(), player.getZ(), 1F, 1F, random.nextLong()));
-            } else
-                player.connection.send(new ClientboundSoundPacket(Holder.direct(RelicsSounds.CONNECT_STARS.get()), SoundSource.PLAYERS, player.getX(), player.getY(), player.getZ(), 0.75F, 0.75F + random.nextFloat() * 0.5F, random.nextLong()));
+            player.playNotifySound(RelicsSounds.CONNECT_STARS.get(), SoundSource.PLAYERS, 0.75F, 0.75F + player.getRandom().nextFloat() * 0.5F);
         });
-    }
-
-    public void research(LivingEntity entity, ItemStack stack, int amount) {
-        if (!(stack.getItem() instanceof IRelicItem relic))
-            return;
-
-        var abilityData = relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData(ability);
-        var template = abilityData.getTemplate();
-
-        if (template == null)
-            return;
-
-        Multimap<Integer, Integer> pattern = template.getResearchTemplate().getLinks();
-        Multimap<Integer, Integer> links = abilityData.getResearchData().getLinks();
-
-        int iteration = 0;
-
-        for (Map.Entry<Integer, Integer> entry : links.entries()) {
-            Integer start = entry.getKey();
-            Integer end = entry.getValue();
-
-            if (!(pattern.containsEntry(start, end) || pattern.containsEntry(end, start))) {
-                abilityData.getResearchData().removeLink(start, end);
-
-                if (++iteration >= amount)
-                    break;
-            }
-        }
-
-        iteration = 0;
-
-        for (Map.Entry<Integer, Integer> entry : pattern.entries()) {
-            Integer start = entry.getKey();
-            Integer end = entry.getValue();
-
-            if (!(links.containsEntry(start, end) || links.containsEntry(end, start))) {
-                relic.getRelicData(entity, stack).getAbilitiesData().getAbilityData(ability).getResearchData().addLink(start, end);
-
-                if (++iteration >= amount)
-                    break;
-            }
-        }
-    }
-
-    private static void causeError(Player player) {
-        player.displayClientMessage(Component.translatable("info.relics.researching.wrong_container").withStyle(ChatFormatting.RED), false);
-
-        player.closeContainer();
     }
 }

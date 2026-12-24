@@ -12,6 +12,7 @@ import it.hurts.sskirillss.relics.client.models.layers.WingsLayer;
 import it.hurts.sskirillss.relics.client.post_effects.*;
 import it.hurts.sskirillss.relics.client.renderer.entities.*;
 import it.hurts.sskirillss.relics.client.renderer.items.*;
+import it.hurts.sskirillss.relics.client.screen.description.research.*;
 import it.hurts.sskirillss.relics.client.style.*;
 import it.hurts.sskirillss.relics.description_categories.AbilityDescriptionCategory;
 import it.hurts.sskirillss.relics.description_categories.RelicDescriptionCategory;
@@ -34,6 +35,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.fml.event.lifecycle.FMLClientSetupEvent;
+import net.neoforged.fml.event.lifecycle.FMLLoadCompleteEvent;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import net.neoforged.neoforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
@@ -45,14 +47,13 @@ public class ClientHandler {
     @SubscribeEvent
     public static void setupClient(final FMLClientSetupEvent event) {
         event.enqueueWork(() -> {
-//            ItemProperties.register(RelicsItems.INFINITY_HAM.get(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "pieces"),
-//                    (stack, world, entity, id) -> ((InfiniteHamItem) stack.getItem()).getPieces(stack));
-//            ItemProperties.register(RelicsItems.MAGMA_WALKER.get(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "heat"),
-//                    (stack, world, entity, id) -> stack.getOrDefault(CHARGE, 0) >= ((IRelicItem) stack.getItem()).getStatValue(entity, stack, "pace", "time") ? 1 : 0);
-//            ItemProperties.register(RelicsItems.AQUA_WALKER.get(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "drench"),
-//                    (stack, world, entity, id) -> stack.getOrDefault(CHARGE, 0) >= ((IRelicItem) stack.getItem()).getStatValue(entity, stack, "walking", "time") ? 1 : 0);
-//            ItemProperties.register(RelicsItems.HOLY_LOCKET.get(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "mode"),
-//                    (stack, world, entity, id) -> ((HolyLocketItem) stack.getItem()).getMode(stack).getIndex());
+            RelicsResearchScreens.register(RelicsResearchGames.DETAILS.get(), DetailResearchScreen::new);
+            RelicsResearchScreens.register(RelicsResearchGames.PUZZLE.get(), PuzzleResearchScreen::new);
+            RelicsResearchScreens.register(RelicsResearchGames.SHARDS.get(), ShardResearchScreen::new);
+            RelicsResearchScreens.register(RelicsResearchGames.RECALL.get(), RecallResearchScreen::new);
+            RelicsResearchScreens.register(RelicsResearchGames.CROSSROADS.get(), CrossroadsResearchScreen::new);
+            RelicsResearchScreens.register(RelicsResearchGames.RINGS.get(), RingResearchScreen::new);
+
             ItemProperties.register(RelicsItems.MIDNIGHT_MANTLE.get(), ResourceLocation.fromNamespaceAndPath(Relics.MODID, "phase"),
                     (stack, world, entity, id) -> {
                         var relic = (MidnightMantleItem) stack.getItem();
@@ -163,6 +164,11 @@ public class ClientHandler {
 
         RelicsRelicStyles.init();
         RelicsPostEffects.init();
+    }
+
+    @SubscribeEvent
+    public static void onLoadComplete(final FMLLoadCompleteEvent event) {
+        event.enqueueWork(RelicsResearchScreens::validate);
     }
 
     @SubscribeEvent
