@@ -11,6 +11,7 @@ import it.hurts.sskirillss.relics.api.relics.abilities.ExperienceSourceTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.ExperienceSourcesTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatStackingTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.AbilityStatTemplate;
+import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStacking;
 import it.hurts.sskirillss.relics.api.relics.abilities.stats.StatStackingType;
 import it.hurts.sskirillss.relics.api.relics.abilities.targeting.AbilityTargetingTemplate;
 import it.hurts.sskirillss.relics.api.relics.abilities.targeting.SelectorType;
@@ -277,8 +278,23 @@ public class LeafyMantleItem extends WearableRelicItem {
             return;
 
         var entity = slotContext.entity();
+        var attribute = entity.getAttribute(Attributes.MAX_ABSORPTION);
+        var existing = attribute == null ? null : attribute.getModifier(CommonEvents.ATTRIBUTE);
 
-        EntityUtils.removeAttribute(entity, Attributes.MAX_ABSORPTION, AttributeModifier.Operation.ADD_VALUE, CommonEvents.ATTRIBUTE);
+        if (existing == null)
+            return;
+
+        var remaining = RelicStacks.of(entity, this, "camouflage").withRank("absorption").filter(entry -> entry.stack() != stack);
+        var stacking = StatStacking.fromParticipants(remaining, "absorption");
+        var remainingCap = (float) (stacking.entries().isEmpty() ? remaining.sum("absorption") : stacking.clampedTotal(0D));
+        var cap = Math.min((float) existing.amount(), remainingCap);
+
+        if (cap > 0F)
+            EntityUtils.resetAttribute(entity, Attributes.MAX_ABSORPTION, cap, AttributeModifier.Operation.ADD_VALUE, CommonEvents.ATTRIBUTE);
+        else
+            EntityUtils.removeAttribute(entity, Attributes.MAX_ABSORPTION, AttributeModifier.Operation.ADD_VALUE, CommonEvents.ATTRIBUTE);
+
+        entity.setAbsorptionAmount(Math.min(entity.getAbsorptionAmount(), entity.getMaxAbsorption()));
     }
 
     @EventBusSubscriber
@@ -290,9 +306,20 @@ public class LeafyMantleItem extends WearableRelicItem {
             if (!(event.getEntity() instanceof LivingEntity entity) || entity.level().isClientSide())
                 return;
 
+            var entries = RelicStacks.of(entity, RelicsItems.LEAFY_MANTLE.get(), "camouflage").withRank("absorption");
+
+            if (entries.isEmpty()) {
+                if (EntityUtils.hasAttribute(entity, Attributes.MAX_ABSORPTION, ATTRIBUTE)) {
+                    EntityUtils.removeAttribute(entity, Attributes.MAX_ABSORPTION, AttributeModifier.Operation.ADD_VALUE, ATTRIBUTE);
+                    entity.setAbsorptionAmount(Math.min(entity.getAbsorptionAmount(), entity.getMaxAbsorption()));
+                }
+
+                return;
+            }
+
             var total = 0F;
 
-            for (var entry : RelicStacks.of(entity, RelicsItems.LEAFY_MANTLE.get(), "camouflage").withRank("absorption")) {
+            for (var entry : entries) {
                 var stack = entry.stack();
                 var relic = (LeafyMantleItem) entry.relic();
 
@@ -302,14 +329,20 @@ public class LeafyMantleItem extends WearableRelicItem {
                 total += (float) entry.stackedStat("absorption");
             }
 
+            var attribute = entity.getAttribute(Attributes.MAX_ABSORPTION);
+            var existing = attribute == null ? null : attribute.getModifier(ATTRIBUTE);
             var current = entity.getAbsorptionAmount();
-            var cap = Math.max(current, total);
+            var kept = existing == null ? 0F : Math.min(current, (float) existing.amount());
+            var cap = Math.max(kept, total);
 
             if (cap > 0F) {
                 EntityUtils.resetAttribute(entity, Attributes.MAX_ABSORPTION, cap, AttributeModifier.Operation.ADD_VALUE, ATTRIBUTE);
 
                 if (current < total)
                     entity.setAbsorptionAmount(total);
+            } else if (existing != null) {
+                EntityUtils.removeAttribute(entity, Attributes.MAX_ABSORPTION, AttributeModifier.Operation.ADD_VALUE, ATTRIBUTE);
+                entity.setAbsorptionAmount(Math.min(current, entity.getMaxAbsorption()));
             }
         }
 
